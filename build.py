@@ -143,6 +143,10 @@ def main():
             "-ov", str(binary),
         ], check=True, cwd=root)
         shutil.rmtree(staging)
+        # The DMG already contains the bundle; drop the loose .app so dist/ holds only
+        # the single .dmg asset. Otherwise the bundle's contents leak into the release
+        # as individual files (and a 0-byte one makes action-gh-release fail).
+        shutil.rmtree(app_bundle)
     else:
         binary = dist_dir / pyinstaller_name
     print(f"\nDone. Executable: {binary}")
