@@ -156,8 +156,10 @@ def main():
     print(f"\nDone. Executable: {binary}")
 
     if system == "Darwin":
-        print("Note: unsigned apps are blocked by Gatekeeper on first run.")
-        print(f"Right-click {binary.name} -> Open, or run: xattr -dr com.apple.quarantine '{binary}'")
+        print("Note: the app is not notarized, so Gatekeeper blocks the first launch.")
+        print("Copy it to /Applications, then right-click -> Open (macOS 14-) or System Settings ->")
+        print("Privacy & Security -> Open Anyway (macOS 15+), or run:")
+        print("  xattr -dr com.apple.quarantine /Applications/GitMultiProfileSSH.app")
     elif system == "Windows":
         print("Note: unsigned .exe files may trigger a Windows SmartScreen warning")
         print("('More info' -> 'Run anyway' to bypass it).")

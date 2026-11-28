@@ -61,7 +61,7 @@ Hay dos formas de obtener la app, según lo que quieras hacer:
 Si solo quieres **usar la app**, no necesitas instalar Python ni el código fuente: entra a la pestaña [**Releases**](../../releases) del repositorio y descarga el archivo de tu sistema operativo:
 
 - **Windows**: `GitMultiProfileSSH-<versión>.exe` — doble click para abrir.
-- **macOS**: `GitMultiProfileSSH-<versión>-macos.app.zip` — descomprime y abre el `.app` (la primera vez puede que Gatekeeper la bloquee, ver [notas por sistema](#compilar-un-binario-linux-compatible-con-distros-más-viejas-glibc) más abajo).
+- **macOS**: `GitMultiProfileSSH-<versión>-macos.dmg` — ábrelo y arrastra la app a *Aplicaciones* (la primera vez Gatekeeper la bloqueará, ver [notas por sistema](#compilar-un-binario-linux-compatible-con-distros-más-viejas-glibc) más abajo).
 - **Linux**: `GitMultiProfileSSH-<versión>.AppImage` — dale permiso de ejecución (`chmod +x GitMultiProfileSSH-*.AppImage`) y ábrelo.
 
 Estos ejecutables se generan automáticamente con cada release (ver [Construir los tres ejecutables automáticamente con GitHub Actions](#construir-los-tres-ejecutables-automáticamente-con-github-actions)); no hace falta compilarlos vos mismo.
@@ -103,7 +103,7 @@ Esto genera el ejecutable en `dist/`:
 
 - **Linux**: `dist/GitMultiProfileSSH-<versión>.AppImage` (por ahora es un binario ELF con extensión `.AppImage`, no un AppImage real; márcalo ejecutable con `chmod +x` si es necesario).
 - **Windows**: `dist/GitMultiProfileSSH-<versión>.exe` (corriendo `build.py` en una máquina Windows real — funciona igual de bien que en Linux/macOS, es el mismo script Python sin nada específico de Wine).
-- **macOS**: `dist/GitMultiProfileSSH-<versión>-macos.app` (corriendo `build.py` en una Mac real — no hace falta nada más, el mismo script ya detecta macOS y genera el bundle `.app` correcto; PyInstaller siempre empaqueta así cuando se usa `--windowed`, incluso con `--onefile`).
+- **macOS**: `dist/GitMultiProfileSSH-<versión>-macos.dmg` (corriendo `build.py` en una Mac real: el script genera el `.app`, le pone firma ad-hoc y lo empaqueta en un `.dmg` con el atajo a *Aplicaciones*; en `dist/` queda solo el `.dmg`). Cómo funciona paso a paso, para replicarlo en otra app: [`docs/DMG_MACOS.md`](docs/DMG_MACOS.md).
 
 **Versión e ícono:**
 
@@ -144,7 +144,11 @@ PyInstaller enlaza el binario contra la glibc de la máquina donde corre el buil
 
 Notas por sistema:
 
-- **macOS**: al ser una app sin firmar, Gatekeeper bloqueará la primera ejecución. Haz clic derecho sobre el `.app` → "Abrir", o corre `xattr -dr com.apple.quarantine dist/GitMultiProfileSSH-<versión>-macos.app`.
+- **macOS**: la app no está notarizada por Apple (solo lleva firma ad-hoc), así que Gatekeeper bloquea la primera ejecución con un aviso de "app no verificada". Es normal; se autoriza una sola vez:
+  1. Copia `GitMultiProfileSSH.app` del `.dmg` a *Aplicaciones*.
+  2. **macOS 14 o anterior**: clic derecho sobre la app → **Abrir** → **Abrir**.
+  3. **macOS 15 (Sequoia) o posterior**: intenta abrirla una vez, luego ve a *Ajustes del Sistema → Privacidad y seguridad*, baja hasta el aviso sobre la app y pulsa **Abrir de todos modos**.
+  4. Alternativa por terminal (cualquier versión): `xattr -dr com.apple.quarantine /Applications/GitMultiProfileSSH.app`.
 - **Windows**: un `.exe` sin firmar puede activar la advertencia de SmartScreen ("Más información" → "Ejecutar de todas formas").
 - **Linux**: si el archivo no tiene permiso de ejecución, corre `chmod +x dist/GitMultiProfileSSH-<versión>.AppImage`.
 
@@ -152,7 +156,7 @@ Notas por sistema:
 
 El repo incluye `.github/workflows/build.yml`, que corre `build.py` en runners **nativos** de Linux, Windows y macOS provistos por GitHub — sin Wine ni trucos, cada sistema se compila a sí mismo. Se activa:
 
-- Automáticamente al hacer push de un tag con formato `v*` — además de compilar, crea un **Release** de GitHub con los tres ejecutables adjuntos (el `.app` de macOS se sube comprimido en `.zip`, ya que es una carpeta).
+- Automáticamente al hacer push de un tag con formato `v*` — además de compilar, crea un **Release** de GitHub con los tres ejecutables adjuntos (en macOS se sube el `.dmg`, un único archivo).
 - Manualmente desde la pestaña "Actions" del repo, con el botón "Run workflow" (`workflow_dispatch`).
 
 El patrón `v*` hace match con cualquier tag que **empiece con la letra `v`** — el resto puede ser lo que sea:

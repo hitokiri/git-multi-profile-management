@@ -61,7 +61,7 @@ There are two ways to get the app, depending on what you want to do:
 If you just want to **use the app**, you don't need to install Python or the source code: go to the repository's [**Releases**](../../releases) tab and download the file for your OS:
 
 - **Windows**: `GitMultiProfileSSH-<version>.exe` — double-click to open.
-- **macOS**: `GitMultiProfileSSH-<version>-macos.app.zip` — unzip and open the `.app` (Gatekeeper may block it the first time, see [per-OS notes](#building-a-linux-binary-compatible-with-older-distros-glibc) below).
+- **macOS**: `GitMultiProfileSSH-<version>-macos.dmg` — open it and drag the app to *Applications* (Gatekeeper will block it the first time, see [per-OS notes](#building-a-linux-binary-compatible-with-older-distros-glibc) below).
 - **Linux**: `GitMultiProfileSSH-<version>.AppImage` — make it executable (`chmod +x GitMultiProfileSSH-*.AppImage`) and open it.
 
 These executables are built automatically on every release (see [Automatically building all three executables with GitHub Actions](#automatically-building-all-three-executables-with-github-actions)) — you don't need to build them yourself.
@@ -103,7 +103,7 @@ This produces the executable in `dist/`:
 
 - **Linux**: `dist/GitMultiProfileSSH-<version>.AppImage` (for now a plain ELF binary with an `.AppImage` extension, not a real AppImage; mark it executable with `chmod +x` if needed).
 - **Windows**: `dist/GitMultiProfileSSH-<version>.exe` (running `build.py` on a real Windows machine — it works exactly as well as on Linux/macOS, it's the same Python script with nothing Wine-specific in it).
-- **macOS**: `dist/GitMultiProfileSSH-<version>-macos.app` (running `build.py` on a real Mac — nothing else needed, the same script already detects macOS and produces the correct `.app` bundle; PyInstaller always packages this way with `--windowed`, even combined with `--onefile`).
+- **macOS**: `dist/GitMultiProfileSSH-<version>-macos.dmg` (running `build.py` on a real Mac: the script builds the `.app`, ad-hoc signs it and packs it into a `.dmg` with the *Applications* shortcut; only the `.dmg` is left in `dist/`). Step-by-step walkthrough to reuse it in another app: [`docs/DMG_MACOS.md`](docs/DMG_MACOS.md) (Spanish).
 
 **Version and icon:**
 
@@ -144,7 +144,11 @@ PyInstaller links the binary against the glibc of the machine that runs the buil
 
 Per-OS notes:
 
-- **macOS**: being an unsigned app, Gatekeeper will block the first run. Right-click the `.app` → "Open", or run `xattr -dr com.apple.quarantine dist/GitMultiProfileSSH-<version>-macos.app`.
+- **macOS**: the app is not notarized by Apple (it only carries an ad-hoc signature), so Gatekeeper blocks the first launch with an "unverified app" warning. This is expected; you only authorize it once:
+  1. Copy `GitMultiProfileSSH.app` from the `.dmg` into *Applications*.
+  2. **macOS 14 or earlier**: right-click the app → **Open** → **Open**.
+  3. **macOS 15 (Sequoia) or later**: try to open it once, then go to *System Settings → Privacy & Security*, scroll to the warning about the app and click **Open Anyway**.
+  4. Terminal alternative (any version): `xattr -dr com.apple.quarantine /Applications/GitMultiProfileSSH.app`.
 - **Windows**: an unsigned `.exe` may trigger a SmartScreen warning ("More info" → "Run anyway" to bypass it).
 - **Linux**: if the file isn't executable, run `chmod +x dist/GitMultiProfileSSH-<version>.AppImage`.
 
@@ -152,7 +156,7 @@ Per-OS notes:
 
 The repo includes `.github/workflows/build.yml`, which runs `build.py` on **native** Linux, Windows and macOS runners provided by GitHub — no Wine, no tricks, each OS builds itself. It triggers:
 
-- Automatically on pushing a tag matching `v*` — besides building, it creates a GitHub **Release** with all three executables attached (the macOS `.app` is uploaded zipped, since it's a folder).
+- Automatically on pushing a tag matching `v*` — besides building, it creates a GitHub **Release** with all three executables attached (on macOS the `.dmg` is uploaded, a single file).
 - Manually from the repo's "Actions" tab, with the "Run workflow" button (`workflow_dispatch`).
 
 The `v*` pattern matches any tag that **starts with the letter `v`** — the rest can be anything:
