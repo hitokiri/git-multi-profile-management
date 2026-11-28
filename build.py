@@ -123,6 +123,7 @@ def main():
         # Open on first run, but the bundle is signed and self-consistent. Hardened
         # runtime is left off on purpose — ad-hoc-signed libs are rejected under it.
         subprocess.run(["codesign", "--force", "--deep", "--sign", "-", str(app_bundle)], check=True, cwd=root)
+        subprocess.run(["codesign", "--verify", "--deep", "--strict", "--verbose=2", str(app_bundle)], check=True, cwd=root)
         # hdiutil is macOS-only, so the DMG is assembled here (on a real Mac or the CI
         # macOS runner), never cross-compiled from Linux. The staging folder holds the
         # .app plus an "Applications" symlink so the mounted volume shows the usual

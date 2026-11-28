@@ -39,10 +39,6 @@ jobs:
       - name: Build executable
         run: python build.py
 
-      - name: Verify ad-hoc signature (macOS only)
-        if: runner.os == 'macOS'
-        run: codesign --verify --deep --strict --verbose=2 dist/*.app
-
       - name: Upload artifact
         uses: actions/upload-artifact@v6
         with:
