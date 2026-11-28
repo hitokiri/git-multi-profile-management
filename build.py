@@ -82,10 +82,9 @@ def main():
     if system == "Linux":
         pyinstaller_name = f"{exe_name}.AppImage"
     elif system == "Darwin":
-        # Windows/Linux builds are already identifiable by their .exe/.AppImage
-        # extension; macOS produces a bare .app with no such hint, so the platform
-        # needs to be spelled out in the name itself.
-        pyinstaller_name = f"{exe_name}-macos"
+        # The bundle name stays version-free so its path in /Applications is stable
+        # across updates; the version lives in the DMG name instead.
+        pyinstaller_name = APP_NAME
     else:
         pyinstaller_name = exe_name
     print(f"Building a standalone {system} executable for {APP_NAME} v{version}...\n")
@@ -94,7 +93,7 @@ def main():
         sys.executable, "-m", "PyInstaller",
         "--noconfirm",
         "--clean",
-        "--onefile",
+        "--onedir" if system == "Darwin" else "--onefile",
         "--windowed",
         "--name", pyinstaller_name,
         # customtkinter ships its own theme JSON files and fonts as package data;
@@ -118,13 +117,32 @@ def main():
     if system == "Windows":
         binary = dist_dir / f"{exe_name}.exe"
     elif system == "Darwin":
-        # --windowed always produces a full .app bundle on macOS, even with --onefile,
-        # alongside a loose copy of the same executable outside the bundle. Only the
-        # .app is meant to be distributed, so drop the redundant loose binary.
-        binary = dist_dir / f"{pyinstaller_name}.app"
-        loose_binary = dist_dir / pyinstaller_name
-        if loose_binary.is_file():
-            loose_binary.unlink()
+        app_bundle = dist_dir / f"{pyinstaller_name}.app"
+        # Ad-hoc codesign (signingIdentity "-", same as the matematicas-teacher app):
+        # no Apple Developer certificate, so Gatekeeper still asks for right-click ->
+        # Open on first run, but the bundle is signed and self-consistent. Hardened
+        # runtime is left off on purpose — ad-hoc-signed libs are rejected under it.
+        subprocess.run(["codesign", "--force", "--deep", "--sign", "-", str(app_bundle)], check=True, cwd=root)
+        # hdiutil is macOS-only, so the DMG is assembled here (on a real Mac or the CI
+        # macOS runner), never cross-compiled from Linux. The staging folder holds the
+        # .app plus an "Applications" symlink so the mounted volume shows the usual
+        # drag-to-Applications layout.
+        staging = dist_dir / "staging"
+        if staging.exists():
+            shutil.rmtree(staging)
+        staging.mkdir()
+        shutil.copytree(app_bundle, staging / app_bundle.name)
+        os.symlink("/Applications", staging / "Applications")
+        binary = dist_dir / f"{exe_name}-macos.dmg"
+        subprocess.run([
+            "hdiutil", "create",
+            "-volname", "Git Multi-Profile SSH",
+            "-srcfolder", str(staging),
+            "-fs", "HFS+",
+            "-format", "UDZO",
+            "-ov", str(binary),
+        ], check=True, cwd=root)
+        shutil.rmtree(staging)
     else:
         binary = dist_dir / pyinstaller_name
     print(f"\nDone. Executable: {binary}")

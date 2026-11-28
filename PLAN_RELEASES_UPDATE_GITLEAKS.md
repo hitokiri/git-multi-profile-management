@@ -10,7 +10,7 @@
 |---|---|---|
 | 0 | Versión en runtime + ícono | `DONE` (2026-11-17) |
 | 1 | AppImage real (Linux) | `PENDING` |
-| 2 | DMG (macOS) | `PENDING` |
+| 2 | DMG (macOS) | `IN PROGRESS` (build.py + build.yml listos; falta verificar en runner macOS) |
 | 3 | Auto-update in-app | `PENDING` |
 | 4 | Gitleaks (CI + pre-commit) | `DONE` (2026-11-17) |
 | 5 | Documentación (README es/en) | `PENDING` |
@@ -76,7 +76,7 @@ Bonus que da gratis: el runtime del AppImage exporta `$APPIMAGE` = ruta real del
    hdiutil create -volname "Git Multi-Profile SSH" -srcfolder staging -fs HFS+ -format UDZO -ov dist/GitMultiProfileSSH-<v>-macos.dmg
    ```
 4. `build.yml`: borrar el loop que zipea `.app` (el `find -type f -not -path "*.app/*"` ya copia el `.dmg`). Release queda: `.dmg`, `.AppImage`, `.exe`.
-5. Sin firma/notarización (requiere Apple Developer $99/año) → Gatekeeper sigue pidiendo clic derecho → Abrir la primera vez. Fuera de alcance.
+5. Firma **ad-hoc** (`codesign --force --deep --sign -`, `signingIdentity "-"`, sin hardened runtime), igual que en `matematicas-teacher`. No requiere Apple Developer ($99/año) ni notarización → Gatekeeper sigue pidiendo clic derecho → Abrir la primera vez. CI verifica la firma con `codesign --verify --deep --strict`.
 6. ⚠️ `macos-latest` es arm64 → el DMG solo corre en Apple Silicon. Problema preexistente; si hace falta Intel, agregar `macos-13` a la matriz (fuera de alcance salvo que lo pidas).
 
 ## Fase 3 — Auto-update in-app

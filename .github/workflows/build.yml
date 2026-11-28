@@ -39,6 +39,10 @@ jobs:
       - name: Build executable
         run: python build.py
 
+      - name: Verify ad-hoc signature (macOS only)
+        if: runner.os == 'macOS'
+        run: codesign --verify --deep --strict --verbose=2 dist/*.app
+
       - name: Upload artifact
         uses: actions/upload-artifact@v6
         with:
@@ -60,12 +64,9 @@ jobs:
       - name: Flatten artifacts into release/
         run: |
           mkdir -p release
+          # macOS now ships a .dmg (a single file), so the .app bundle no longer needs
+          # to be zipped; the find below already copies the .dmg.
           find artifacts -type f -not -path "*.app/*" -exec cp {} release/ \;
-          # macOS .app bundles are directories; zip them so they survive as a single asset.
-          for app in artifacts/*/*.app; do
-            [ -d "$app" ] || continue
-            (cd "$(dirname "$app")" && zip -r "$OLDPWD/release/$(basename "$app").zip" "$(basename "$app")")
-          done
           ls -la release
 
       - name: Create GitHub Release
