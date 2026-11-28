@@ -144,10 +144,13 @@ def main():
             "-ov", str(binary),
         ], check=True, cwd=root)
         shutil.rmtree(staging)
-        # The DMG already contains the bundle; drop the loose .app so dist/ holds only
-        # the single .dmg asset. Otherwise the bundle's contents leak into the release
-        # as individual files (and a 0-byte one makes action-gh-release fail).
-        shutil.rmtree(app_bundle)
+        # The DMG already contains the bundle; drop the loose .app AND the onedir folder
+        # PyInstaller also leaves in dist/, so dist/ holds only the single .dmg asset.
+        # Otherwise their contents leak into the release as individual files (and a
+        # 0-byte one makes action-gh-release fail).
+        for d in dist_dir.iterdir():
+            if d.is_dir():
+                shutil.rmtree(d)
     else:
         binary = dist_dir / pyinstaller_name
     print(f"\nDone. Executable: {binary}")
