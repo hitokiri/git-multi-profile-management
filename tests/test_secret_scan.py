@@ -16,6 +16,16 @@ assert g.gitleaks_asset_name("8.30.1", "darwin", "arm64") == "gitleaks_8.30.1_da
 assert g.gitleaks_asset_name("8.30.1", "win32", "AMD64") == "gitleaks_8.30.1_windows_x64.zip"
 assert g.gitleaks_asset_name("8.30.1", "linux", "mips") is None
 
+# TLS context for the downloads: certifi's CA bundle when available, else platform default
+import ssl  # noqa: E402
+ctx = g._https_context()
+assert isinstance(ctx, ssl.SSLContext)
+try:
+    import certifi
+    assert ctx.get_ca_certs(), "certifi CA bundle not loaded into the context"
+except ImportError:
+    pass
+
 
 def git(*args, cwd, check=True):
     return subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, check=check)

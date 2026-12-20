@@ -1,1 +1,4 @@
 customtkinter==6.0.0
+# CA bundle used for the HTTPS downloads (gitleaks release). Frozen builds bundle
+# it (see build.py); kept floating so the trust store can pick up new CAs.
+certifi>=2024.8.30

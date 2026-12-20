@@ -155,6 +155,22 @@ def _extract_gitleaks_binary(archive_path, exe, dest):
     os.chmod(dest, 0o755)
 
 
+def _https_context():
+    """TLS context for the gitleaks HTTPS downloads.
+
+    Uses certifi's CA bundle when available: a frozen app (PyInstaller) bundles its own
+    Python, which looks for CA certificates at build-time paths that don't exist inside
+    the bundle — without a bundled trust store every download fails with
+    SSL: CERTIFICATE_VERIFY_FAILED. Source installs get certifi from requirements.txt;
+    without it we fall back to the platform default (fine for system Pythons)."""
+    import ssl
+    try:
+        import certifi
+        return ssl.create_default_context(cafile=certifi.where())
+    except ImportError:
+        return ssl.create_default_context()
+
+
 def ensure_gitleaks(timeout=20):
     """Installs or updates gitleaks if a newer release exists, and (re)writes the hook scripts.
     Runs in a worker thread. Returns ("ok", version, change) with change None/"installed"/"updated",
@@ -165,9 +181,10 @@ def ensure_gitleaks(timeout=20):
     os.makedirs(paths["root"], exist_ok=True)
     write_hook_scripts()
     installed = installed_gitleaks_version()
+    ctx = _https_context()
     try:
         req = urllib.request.Request(GITLEAKS_REPO_API, headers={"Accept": "application/vnd.github+json", "User-Agent": "GitMultiProfileSSH"})
-        with urllib.request.urlopen(req, timeout=timeout) as r:
+        with urllib.request.urlopen(req, timeout=timeout, context=ctx) as r:
             release = json.load(r)
         latest = release["tag_name"].lstrip("v")
         if latest == installed:
@@ -182,7 +199,7 @@ def ensure_gitleaks(timeout=20):
         archive = os.path.join(paths["root"], name + ".part")
         try:
             sha = hashlib.sha256()
-            with urllib.request.urlopen(asset["browser_download_url"], timeout=timeout) as r, open(archive, "wb") as out:
+            with urllib.request.urlopen(asset["browser_download_url"], timeout=timeout, context=ctx) as r, open(archive, "wb") as out:
                 for chunk in iter(lambda: r.read(1 << 16), b""):
                     sha.update(chunk)
                     out.write(chunk)

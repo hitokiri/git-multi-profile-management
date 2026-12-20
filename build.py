@@ -99,6 +99,11 @@ def main():
         # customtkinter ships its own theme JSON files and fonts as package data;
         # PyInstaller won't pick those up automatically without this.
         "--collect-all", "customtkinter",
+        # ensure_gitleaks() downloads over HTTPS with certifi's CA bundle; the frozen
+        # app's bundled Python finds no OS trust store at its build-time paths, so
+        # without the bundle inside the app every download fails with
+        # SSL: CERTIFICATE_VERIFY_FAILED (seen on macOS 1.2.1).
+        "--collect-data", "certifi",
         # Read at runtime: VERSION for the app's own version, icons for the window icon.
         "--add-data", f"{root / 'VERSION'}{os.pathsep}.",
         "--add-data", f"{root / 'assets' / 'icon.png'}{os.pathsep}assets",
