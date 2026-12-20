@@ -110,7 +110,7 @@ Esto genera el ejecutable en `dist/`:
 
 - La versión sale del tag de git si `HEAD` está tageado (`v1.2.0` → `1.2.0`); si no, `build.py` sube el número de parche en `VERSION` (cada build local queda con una versión distinta). En ambos casos la escribe en `VERSION` y la empaqueta dentro del ejecutable — es lo que la app muestra en la cabecera y en el título de la ventana.
 - El ícono está en `assets/` (`icon.png` para la ventana, `icon.ico` para el `.exe`, `icon.icns` para el `.app`). Para cambiar el diseño, edita y corre `assets/make_icon.py` (necesita `pip install Pillow`, solo para eso; los archivos generados se commitean).
-- Las capturas, el GIF y el video de este README (`docs/images/`) salen de la app real con datos de ejemplo: `xvfb-run -a -s "-screen 0 1600x1400x24" python3 docs/make_screenshots.py` (Linux, necesita Xvfb y Pillow; ffmpeg para el MP4). Corre en una pantalla virtual con un HOME temporal, así que no toca ni muestra tu configuración. Vuelve a correrlo cuando cambie la interfaz.
+- Las capturas, el GIF y el video de este README (`docs/images/`) salen de la app real con datos de ejemplo: `xvfb-run -a -s "-screen 0 1600x1400x24" python3 docs/make_screenshots.py` (Linux, necesita Xvfb y Pillow; ffmpeg para el MP4). Corre en una pantalla virtual con un HOME temporal, así que no toca ni muestra tu configuración. En macOS corre nativo con `python3 docs/make_screenshots.py` (necesita `pip install pyobjc-framework-Quartz`; la ventana de la app sí se ve en pantalla mientras genera). Vuelve a correrlo cuando cambie la interfaz.
 
 **Importante:** PyInstaller **no compila de forma cruzada** — el ejecutable generado solo funciona en el mismo sistema operativo donde lo construiste.
 

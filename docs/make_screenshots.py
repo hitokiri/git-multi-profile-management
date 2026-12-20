@@ -2,11 +2,14 @@
 """Regenerates the README screenshots and the walkthrough (demo.gif + demo.mp4) in docs/images/<lang>/
 from the real app, using demo data.
 
-Runs on a virtual display with a throwaway HOME, so it never touches (or shows) your real
-~/.gitconfig, ~/.ssh or desktop. Needs Xvfb, Pillow and the app's requirements (plus ffmpeg for the MP4):
+Runs on a virtual display (or a native window on macOS) with a throwaway HOME, so it never
+touches your real ~/.gitconfig, ~/.ssh or desktop. Needs Pillow and the app's requirements
+(plus ffmpeg for the MP4):
 
-    pip install Pillow -r requirements.txt
-    xvfb-run -a -s "-screen 0 1600x1400x24" python3 docs/make_screenshots.py
+    Linux (Xvfb): pip install Pillow -r requirements.txt
+                  xvfb-run -a -s "-screen 0 1600x1400x24" python3 docs/make_screenshots.py
+    macOS:        pip install Pillow pyobjc-framework-Quartz -r requirements.txt
+                  python3 docs/make_screenshots.py   # the app window shows up while it runs
 """
 import os
 import sys
@@ -26,6 +29,38 @@ import git_complete_automator as g  # noqa: E402
 LANG = sys.argv[1] if len(sys.argv) > 1 else None
 GITLEAKS = ["ok", "8.30.1", None]  # mutated per shot; no network while capturing
 g.ensure_gitleaks = lambda: tuple(GITLEAKS)
+
+
+def capture_app(app, height=None):
+    """Screenshot of the app's client area as a PIL image, on Linux or macOS.
+
+    Linux/X11 (the documented Xvfb route): bbox grab through $DISPLAY.
+    macOS: Tk windows are native NSWindows. `screencapture -l <id>` would include the
+    window shadow, so the window's own bounds are grabbed with `screencapture -R` (it takes
+    points and returns native pixels), the title bar is stripped and the image rescaled to
+    the client size — output geometry then matches the X11 capture exactly (1 px per pt, no
+    title bar, no shadow). Needs pyobjc-framework-Quartz."""
+    from PIL import ImageGrab
+    h = height or app.winfo_height()
+    if sys.platform == "darwin":
+        import Quartz
+        pid = os.getpid()
+        wins = [w for w in Quartz.CGWindowListCopyWindowInfo(Quartz.kCGWindowListOptionAll, Quartz.kCGNullWindowID)
+                if w.get(Quartz.kCGWindowOwnerPID) == pid and w.get(Quartz.kCGWindowLayer) == 0
+                and w.get(Quartz.kCGWindowName)]  # skip Tk's unnamed helper windows
+        if not wins:
+            raise RuntimeError("no on-screen window for this process")
+        win = max(wins, key=lambda w: w[Quartz.kCGWindowBounds]["Width"] * w[Quartz.kCGWindowBounds]["Height"])
+        b = win[Quartz.kCGWindowBounds]
+        img = ImageGrab.grab(bbox=(b["X"], b["Y"], b["X"] + b["Width"], b["Y"] + b["Height"]))
+        scale = img.width / b["Width"]
+        top = round((b["Height"] - app.winfo_height()) * scale)  # the title bar sits above the client area
+        img = img.crop((0, top, img.width, img.height)).resize((app.winfo_width(), app.winfo_height()))
+        if h != app.winfo_height():
+            img = img.crop((0, 0, img.width, h))
+        return img
+    x, y = app.winfo_rootx(), app.winfo_rooty()
+    return ImageGrab.grab(bbox=(x, y, x + app.winfo_width(), y + h), xdisplay=os.environ["DISPLAY"])
 
 
 def write_demo_profiles():
@@ -57,10 +92,7 @@ def run(lang):
 
     def grab(name, crop_height=None):
         app.update()
-        x, y = app.winfo_rootx(), app.winfo_rooty()
-        h = crop_height or app.winfo_height()
-        ImageGrab.grab(bbox=(x, y, x + app.winfo_width(), y + h), xdisplay=os.environ["DISPLAY"]).save(
-            os.path.join(out, f"{name}.png"), optimize=True)
+        capture_app(app, crop_height).save(os.path.join(out, f"{name}.png"), optimize=True)
         print("wrote", os.path.join(out, f"{name}.png"))
 
     def notice_shot(status):
@@ -167,9 +199,7 @@ def run_demo(lang):
 
     def capture(ms, keep):
         app.update()
-        x, y = app.winfo_rootx(), app.winfo_rooty()
-        img = ImageGrab.grab(bbox=(x, y, x + app.winfo_width(), y + app.winfo_height()), xdisplay=os.environ["DISPLAY"])
-        frames.append((img, ms, keep))
+        frames.append((capture_app(app), ms, keep))
 
     def step(i=0):
         if i == len(steps):
