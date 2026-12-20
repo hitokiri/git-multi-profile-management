@@ -18,6 +18,7 @@
 Orden original: 0 → 1 → 2 → 3 (el updater depende de los formatos finales) · 4 independiente.
 Estado 2026-12-20: 0, 2, 3 y 4 hechas. La Fase 3 se implementó con **fallback a descarga manual en Linux** (sin AppImage real no hay `$APPIMAGE` que indique el destino); cuando la Fase 1 cierre, el updater de Linux queda completo sin cambios de código.
 Actualización 2026-12-20 (post v1.3.1): el fallback manual de Linux se reemplazó por **auto-update in situ del binario único** — en Linux se puede `rename()` sobre un ejecutable en ejecución (el proceso sigue con el inode viejo), así que el `.AppImage` suelto se reemplaza en su sitio igual que un AppImage real; el destino se resuelve con `argv[0]` (verificado con un build onefile: PyInstaller mantiene la ruta original ahí aunque corra desde `_MEI*`). El fallback manual queda solo para instalaciones no reemplazables y ahora enlaza **directo al instalador** (lección de Handy #1753), no a la página de releases.
+E2E confirmado en Linux real (2026-12-20): v1.3.2 instalada a mano → release v1.3.3 → banner "Descargar y reiniciar" → swap in situ → relanz como v1.3.3 sin restos `.new`/`.old`. macOS ya lo había vivido (v1.2.2). **Pendiente de prueba viva: Windows.**
 
 ---
 
