@@ -8,6 +8,7 @@ import base64
 import shutil
 import threading
 import subprocess
+import webbrowser
 import customtkinter as ctk
 from tkinter import messagebox, filedialog, simpledialog, PhotoImage, TclError
 
@@ -224,6 +225,168 @@ def ensure_gitleaks(timeout=20):
         return ("error", str(e), None)
 
 
+# ----------------------------------------------------------------------
+# In-app auto-update: the packaged app checks GitHub's latest release once
+# per start and offers to download and replace itself when there's a newer
+# version. Source runs never update (nothing reliable to replace), and
+# GITMULTIPROFILE_DISABLE_UPDATER=1 disables the whole thing (kill switch).
+# Integrity: sha256 of the download vs the digest GitHub reports for the
+# asset (same model as the gitleaks updater). Signature verification over
+# ssh-keygen is planned on top (see PLAN_RELEASES_UPDATE_GITLEAKS.md).
+# ----------------------------------------------------------------------
+
+APP_REPO_SLUG = "hitokiri/git-multi-profile-management"
+APP_REPO_API = f"https://api.github.com/repos/{APP_REPO_SLUG}/releases/latest"
+APP_RELEASES_PAGE = f"https://github.com/{APP_REPO_SLUG}/releases/latest"
+UPDATE_KILL_SWITCH_ENV = "GITMULTIPROFILE_DISABLE_UPDATER"
+
+
+def updater_enabled():
+    """Only packaged apps can replace themselves; the kill switch turns everything off."""
+    return bool(getattr(sys, "frozen", False)) and os.environ.get(UPDATE_KILL_SWITCH_ENV) != "1"
+
+
+def version_tuple(version):
+    """'v1.2.10' -> (1, 2, 10). Raises ValueError on anything but dotted numbers (callers: stay silent)."""
+    return tuple(int(p) for p in version.strip().lstrip("vV").split("."))
+
+
+def update_asset_suffix(system=None):
+    system = system or sys.platform
+    return {"darwin": ".dmg", "win32": ".exe"}.get(system, ".AppImage")
+
+
+def pick_update_asset(release, system=None):
+    """The latest release's asset built for this OS, or None when the release has none."""
+    suffix = update_asset_suffix(system)
+    return next((a for a in release.get("assets", []) if a["name"].endswith(suffix)), None)
+
+
+def update_install_info():
+    """(kind, dest) for replacing this install, or (None, None) when the location can't be
+    identified (a renamed plain binary on Linux instead of a real AppImage, for example).
+    macOS: onedir bundle <name>.app/Contents/MacOS/<name> -> the .app directory.
+    Windows: the .exe itself (rename-swap works while it runs).
+    Linux: $APPIMAGE, set only by a real AppImage runtime."""
+    if sys.platform == "darwin":
+        exe = os.path.realpath(sys.executable)
+        bundle = os.path.dirname(os.path.dirname(os.path.dirname(exe)))
+        if os.path.basename(bundle).endswith(".app"):
+            return ("macos_app", bundle)
+        return (None, None)
+    if sys.platform == "win32":
+        return ("windows_exe", os.path.realpath(sys.executable))
+    appimage = os.environ.get("APPIMAGE")
+    return ("appimage", appimage) if appimage else (None, None)
+
+
+def update_dest_writable(kind, dest):
+    if kind == "macos_app":
+        return os.access(os.path.dirname(dest), os.W_OK)  # <name>.app.new lands next to the bundle
+    return bool(dest) and os.access(dest, os.W_OK)
+
+
+def download_update(asset, dest, timeout=60, progress=None):
+    """Streams the release asset to dest, verifying its sha256 against the digest GitHub
+    reports for it. Optional progress(pct: int 0-100). A failed download leaves a partial
+    file at dest for the caller to delete."""
+    import hashlib
+    import urllib.request
+    expected = (asset.get("digest") or "").removeprefix("sha256:")
+    if not expected:
+        raise RuntimeError("release asset has no sha256 digest to verify")
+    total = asset.get("size") or 0
+    sha = hashlib.sha256()
+    done = 0
+    with urllib.request.urlopen(asset["browser_download_url"], timeout=timeout, context=_https_context()) as r, open(dest, "wb") as out:
+        while True:
+            chunk = r.read(1 << 16)
+            if not chunk:
+                break
+            sha.update(chunk)
+            out.write(chunk)
+            done += len(chunk)
+            if progress and total:
+                progress(min(99, done * 100 // total))
+    if sha.hexdigest() != expected:
+        raise RuntimeError("downloaded update failed sha256 verification")
+
+
+def _install_update_macos(dmg_path, bundle):
+    """Replaces the .app bundle from a downloaded DMG: attach -> ditto into <bundle>.new ->
+    detach -> directory rename-swap. ditto (not zipfile) because it preserves symlinks and
+    permissions; a failed swap restores the old bundle (never leaves the install broken)."""
+    import tempfile
+    mount = tempfile.mkdtemp(prefix="gmpssh-dmg-")
+    try:
+        subprocess.run(["hdiutil", "attach", dmg_path, "-nobrowse", "-readonly", "-mountpoint", mount],
+                       check=True, capture_output=True, text=True)
+        try:
+            apps = [os.path.join(mount, n) for n in os.listdir(mount) if n.endswith(".app")]
+            if len(apps) != 1:
+                raise RuntimeError(f"expected exactly one .app in the DMG, found {len(apps)}")
+            new = bundle + ".new"
+            if os.path.exists(new):
+                shutil.rmtree(new)
+            subprocess.run(["ditto", apps[0], new], check=True, capture_output=True, text=True)
+        finally:
+            subprocess.run(["hdiutil", "detach", mount, "-quiet"], capture_output=True)
+        old = bundle + ".old"
+        if os.path.exists(old):
+            shutil.rmtree(old)
+        os.rename(bundle, old)
+        try:
+            os.rename(new, bundle)
+        except OSError:
+            os.rename(old, bundle)  # restore: never leave the install broken
+            raise
+        shutil.rmtree(old, ignore_errors=True)  # best effort; next start cleans it up if still busy
+    finally:
+        shutil.rmtree(mount, ignore_errors=True)
+
+
+def _install_update_windows(exe, downloaded):
+    """Rename-swap: Windows allows renaming a running .exe. The old file stays as .old and
+    is removed at the next start (cleanup_old_installs)."""
+    old = exe + ".old"
+    if os.path.exists(old):
+        os.remove(old)
+    os.rename(exe, old)
+    try:
+        os.rename(downloaded, exe)
+    except OSError:
+        os.rename(old, exe)  # restore
+        raise
+
+
+def cleanup_old_installs():
+    """Best-effort removal of the <dest>.old left by a previous in-app update."""
+    _kind, dest = update_install_info()
+    if not dest:
+        return
+    old = dest + ".old"
+    if os.path.isdir(old):
+        shutil.rmtree(old, ignore_errors=True)
+    elif os.path.exists(old):
+        try:
+            os.remove(old)
+        except OSError:
+            pass
+
+
+def relaunch_app():
+    """Starts the (just replaced) app; the caller then quits the old process.
+    PYINSTALLER_RESET_ENVIRONMENT keeps the new process from inheriting this one's _MEI*/_PYI* vars."""
+    env = dict(os.environ)
+    env["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
+    _kind, dest = update_install_info()
+    if sys.platform == "darwin":
+        subprocess.Popen(["open", "-n", dest], start_new_session=True, env=env)
+    else:
+        subprocess.Popen([dest], start_new_session=True, env=env,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
 class UI:
     """Design tokens: single source of truth for colors, spacing and type scale,
     so a look-and-feel change happens in one place instead of N scattered literals.
@@ -351,6 +514,18 @@ I18N = {
         "notice_gitleaks_updated": "🛡 gitleaks se actualizó a la versión {version}.",
         "notice_gitleaks_error": "⚠ No se pudo instalar gitleaks (¿sin internet?). Los commits NO se revisan hasta que se instale.",
         "notice_retry": "Reintentar",
+        "update_notice_available": "⬆ Nueva versión {version} disponible (tienes la {current}).",
+        "update_notice_manual": "⬆ Nueva versión {version} disponible. No se puede instalar desde la app (la carpeta de instalación no es escribible); descárgala a mano.",
+        "update_notice_downloading": "⬆ Descargando la versión {version}… {pct}%",
+        "update_notice_installing": "⬆ Instalando la versión {version}… la app se relanzará.",
+        "update_notice_error": "⚠ No se pudo actualizar: {e}",
+        "update_now": "Descargar y reiniciar",
+        "update_later": "Después",
+        "update_manual_open": "Abrir página de descargas",
+        "log_update_available": "Nueva versión {version} disponible (actual: {current}).",
+        "log_update_manual": "Nueva versión {version} disponible, pero la carpeta de instalación no es escribible: usa la descarga manual.",
+        "log_update_installed": "Actualización {version} instalada; se relanzará la app.",
+        "log_update_error": "No se pudo actualizar: {e}",
         "yes": "Sí",
         "no": "No",
         "confirm_hint": "Nada se ha guardado todavía. Si algo está mal, presiona Cancelar y corrige el formulario.",
@@ -684,6 +859,18 @@ I18N = {
         "notice_gitleaks_updated": "🛡 gitleaks was updated to version {version}.",
         "notice_gitleaks_error": "⚠ Couldn't install gitleaks (no internet?). Commits are NOT checked until it's installed.",
         "notice_retry": "Retry",
+        "update_notice_available": "⬆ New version {version} available (you have {current}).",
+        "update_notice_manual": "⬆ New version {version} available. Can't install from the app (install folder is not writable); download it manually.",
+        "update_notice_downloading": "⬆ Downloading version {version}… {pct}%",
+        "update_notice_installing": "⬆ Installing version {version}… the app will relaunch.",
+        "update_notice_error": "⚠ Update failed: {e}",
+        "update_now": "Download and restart",
+        "update_later": "Later",
+        "update_manual_open": "Open download page",
+        "log_update_available": "New version {version} available (current: {current}).",
+        "log_update_manual": "New version {version} available, but the install folder is not writable: use the manual download.",
+        "log_update_installed": "Update {version} installed; the app will relaunch.",
+        "log_update_error": "Update failed: {e}",
         "yes": "Yes",
         "no": "No",
         "confirm_hint": "Nothing has been saved yet. If something is wrong, press Cancel and fix the form.",
@@ -975,10 +1162,14 @@ class GitSSHAutomationApp(ctk.CTk):
         self.lang = self._load_language()
         self._build_provider_data()
         self._gitleaks_status = None  # None = still checking; see ensure_gitleaks() for the tuple
+        self._update = None  # in-app update state; see _start_update_check()/_download_update()
         self._dismissed_notices = set()  # notice keys closed with ✕ this session
+        if updater_enabled():
+            cleanup_old_installs()  # remove the .exe/.app/.AppImage left by a previous in-app update
         self.create_widgets()
         self._size_window_to_content()
         self._start_gitleaks_check()
+        self._start_update_check()
 
     # ------------------------------------------------------------------
     # Secret scanning (gitleaks)
@@ -1009,17 +1200,36 @@ class GitSSHAutomationApp(ctk.CTk):
         self._start_gitleaks_check()
 
     def _pick_notice(self):
-        """Most important pending notice as (key, background, text, (button text, command) or None), or None."""
+        """Most important pending notice as
+        (key, background, text, [(button text, command), ...], progress 0-1 or None), or None.
+        progress is not None -> render a progress bar instead of ✕ (something is mid-flight)."""
         status = self._gitleaks_status
         if status and status[0] == "error":
             return ("gitleaks_error", UI.NOTICE_WARN_BG, self.tr("notice_gitleaks_error"),
-                    (self.tr("notice_retry"), self._retry_gitleaks))
+                    [(self.tr("notice_retry"), self._retry_gitleaks)], None)
         unprotected = [p for p in self.parse_profiles() if not p.get("secret_scan")]
         if unprotected:
             return ("unprotected", UI.NOTICE_WARN_BG, self.tr("secret_scan_notice", count=len(unprotected)),
-                    (self.tr("secret_scan_enable_all"), lambda: self.enable_secret_scan_for(unprotected)))
+                    [(self.tr("secret_scan_enable_all"), lambda: self.enable_secret_scan_for(unprotected))], None)
+        upd = self._update
+        if upd and upd[0] == "available":
+            return ("update_available", UI.NOTICE_OK_BG,
+                    self.tr("update_notice_available", version=upd[1], current=APP_VERSION),
+                    [(self.tr("update_now"), self._download_update),
+                     (self.tr("update_later"), self._dismiss_update_notice)], None)
+        if upd and upd[0] == "manual":
+            return ("update_manual", UI.NOTICE_OK_BG, self.tr("update_notice_manual", version=upd[1]),
+                    [(self.tr("update_manual_open"), self._open_releases_page)], None)
+        if upd and upd[0] == "downloading":
+            return ("update_downloading", UI.NOTICE_OK_BG,
+                    self.tr("update_notice_downloading", version=upd[1], pct=upd[2]), [], upd[2] / 100.0)
+        if upd and upd[0] == "installing":
+            return ("update_installing", UI.NOTICE_OK_BG, self.tr("update_notice_installing", version=upd[1]), [], None)
+        if upd and upd[0] == "error":
+            return ("update_error", UI.NOTICE_WARN_BG, self.tr("update_notice_error", e=upd[1]),
+                    [(self.tr("update_manual_open"), self._open_releases_page)], None)
         if status and status[0] == "ok" and status[2]:
-            return ("gitleaks_" + status[2], UI.NOTICE_OK_BG, self.tr("notice_gitleaks_" + status[2], version=status[1]), None)
+            return ("gitleaks_" + status[2], UI.NOTICE_OK_BG, self.tr("notice_gitleaks_" + status[2], version=status[1]), [], None)
         return None
 
     def _render_notice(self):
@@ -1034,20 +1244,30 @@ class GitSSHAutomationApp(ctk.CTk):
         if notice is None:
             bar.pack_forget()
         else:
-            key, bg, text, action = notice
+            key, bg, text, actions, progress = notice
             bar.configure(fg_color=bg)
             bar.pack(after=self.header, fill="x", padx=20, pady=(8, 0))
             color = UI.SUCCESS if bg == UI.NOTICE_OK_BG else UI.WARNING
-            ctk.CTkButton(
-                bar, text="✕", width=28, height=28, fg_color="transparent", hover_color=UI.NEUTRAL_BTN,
-                text_color=color, command=lambda: (self._dismissed_notices.add(key), self._render_notice()),
-            ).pack(side="right", padx=(0, 6), pady=8)
-            if action:
-                ctk.CTkButton(bar, text=action[0], width=140, command=action[1]).pack(side="right", padx=6, pady=8)
-            ctk.CTkLabel(
-                bar, text=text, text_color=color, justify="left", anchor="w", wraplength=400,
-                font=ctk.CTkFont(size=UI.SIZE_HELP, weight="bold"),
-            ).pack(side="left", padx=12, pady=8)
+            if progress is not None:
+                # Mid-flight (downloading): no ✕ — closing the app wouldn't stop the swap.
+                pb = ctk.CTkProgressBar(bar, width=220, progress_color=color)
+                pb.set(progress)
+                pb.pack(side="right", padx=12, pady=8)
+                ctk.CTkLabel(
+                    bar, text=text, text_color=color, justify="left", anchor="w", wraplength=400,
+                    font=ctk.CTkFont(size=UI.SIZE_HELP, weight="bold"),
+                ).pack(side="left", padx=12, pady=8)
+            else:
+                ctk.CTkButton(
+                    bar, text="✕", width=28, height=28, fg_color="transparent", hover_color=UI.NEUTRAL_BTN,
+                    text_color=color, command=lambda: (self._dismissed_notices.add(key), self._render_notice()),
+                ).pack(side="right", padx=(0, 6), pady=8)
+                for btn_text, command in actions:
+                    ctk.CTkButton(bar, text=btn_text, width=max(140, 9 * len(btn_text)), command=command).pack(side="right", padx=6, pady=8)
+                ctk.CTkLabel(
+                    bar, text=text, text_color=color, justify="left", anchor="w", wraplength=400,
+                    font=ctk.CTkFont(size=UI.SIZE_HELP, weight="bold"),
+                ).pack(side="left", padx=12, pady=8)
         if was_visible != (notice is not None):
             self._size_window_to_content()
 
@@ -1060,6 +1280,139 @@ class GitSSHAutomationApp(ctk.CTk):
         else:
             text, color = self.tr("gitleaks_badge_error"), UI.WARNING
         self.gitleaks_badge.configure(text=text, text_color=color)
+
+    # ------------------------------------------------------------------
+    # In-app auto-update (banner under the header; see module docstring above)
+    # ------------------------------------------------------------------
+
+    def _open_releases_page(self):
+        webbrowser.open(APP_RELEASES_PAGE)
+
+    def _dismiss_update_notice(self):
+        # "Después" hides the banner for this session only (no persisted skip, per plan).
+        self._dismissed_notices.add("update_available")
+        self._render_notice()
+
+    def _start_update_check(self):
+        """One API call per start, frozen builds only; any error stays silent (no banner, no log)."""
+        if not updater_enabled():
+            return
+        q = queue.Queue()
+
+        def worker():
+            try:
+                import urllib.request
+                req = urllib.request.Request(APP_REPO_API, headers={"Accept": "application/vnd.github+json", "User-Agent": "GitMultiProfileSSH"})
+                with urllib.request.urlopen(req, timeout=10, context=_https_context()) as r:
+                    release = json.load(r)
+                latest = release["tag_name"].lstrip("v")
+                if version_tuple(latest) > version_tuple(APP_VERSION):
+                    asset = pick_update_asset(release)
+                    if asset:
+                        q.put(("available", latest, asset))
+                        return
+                q.put(("up-to-date", latest))
+            except Exception:
+                q.put((None, None))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+        def poll():
+            try:
+                status = q.get_nowait()
+            except queue.Empty:
+                self.after(300, poll)
+                return
+            if status[0] == "available":
+                _, latest, asset = status
+                kind, dest = update_install_info()
+                if dest and update_dest_writable(kind, dest):
+                    self._update = ("available", latest, asset)
+                    self.log(self.tr("log_update_available", version=latest, current=APP_VERSION))
+                else:
+                    # Not writable (or unknown layout, e.g. fake AppImage): manual download only.
+                    self._update = ("manual", latest)
+                    self.log(self.tr("log_update_manual", version=latest))
+            self._render_notice()
+
+        self.after(300, poll)
+
+    def _download_update(self):
+        """Banner button: download the release asset, verify its sha256, replace the install, relaunch."""
+        _state, version, asset = self._update
+        self._update = ("downloading", version, 0)
+        self._render_notice()
+        q = queue.Queue()
+
+        def worker():
+            dmg = None
+            try:
+                kind, dest = update_install_info()
+                if not dest:
+                    raise RuntimeError("cannot determine where the app is installed")
+                if kind == "macos_app":
+                    # The DMG itself lands in the (always writable) app data folder; only the
+                    # extracted <bundle>.new needs to sit next to the app being replaced.
+                    dmg = os.path.join(app_data_dir(), asset["name"])
+                    os.makedirs(app_data_dir(), exist_ok=True)
+                    download_update(asset, dmg, progress=lambda p: q.put(("progress", p)))
+                    q.put(("phase", "installing"))
+                    _install_update_macos(dmg, dest)
+                else:
+                    new = dest + ".new"  # same folder as dest -> same filesystem -> atomic rename
+                    download_update(asset, new, progress=lambda p: q.put(("progress", p)))
+                    q.put(("phase", "installing"))
+                    if kind == "windows_exe":
+                        _install_update_windows(dest, new)
+                    else:  # appimage
+                        os.chmod(new, 0o755)
+                        os.replace(new, dest)
+                q.put(("done", version))
+            except Exception as e:
+                q.put(("error", str(e)))
+            finally:
+                if dmg:
+                    try:
+                        os.remove(dmg)  # success or error: the downloaded DMG never lingers
+                    except OSError:
+                        pass
+
+        threading.Thread(target=worker, daemon=True).start()
+        last_pct = [0]
+
+        def poll():
+            try:
+                msg = q.get_nowait()
+            except queue.Empty:
+                self.after(100, poll)
+                return
+            if msg[0] == "progress":
+                if msg[1] != last_pct[0]:  # re-render only when the integer percent moves
+                    last_pct[0] = msg[1]
+                    self._update = ("downloading", version, msg[1])
+                    self._render_notice()
+            elif msg[0] == "phase":
+                self._update = ("installing", version)
+                self._render_notice()
+            elif msg[0] == "done":
+                self.log(self.tr("log_update_installed", version=version))
+                self.after(600, self._relaunch_after_update)
+                return
+            else:  # error
+                self._update = ("error", msg[1])
+                self.log(self.tr("log_update_error", e=msg[1]))
+                self._render_notice()
+                return
+            self.after(100, poll)
+
+        self.after(100, poll)
+
+    def _relaunch_after_update(self):
+        try:
+            relaunch_app()
+        except OSError:
+            pass  # the new version is installed; if the relaunch fails the user can open it
+        self.destroy()
 
     def _enable_secret_scan(self, gitconfig_path):
         """Points a profile's core.hooksPath at the app-managed hooks folder. Protection is mandatory,

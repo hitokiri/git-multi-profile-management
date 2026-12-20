@@ -29,6 +29,7 @@ The interface is available in **Spanish and English**, switchable at any time fr
    - [Delete a profile](#3-delete-a-profile)
    - [Clone a repository](#4-clone-a-repository)
    - [Secret protection (gitleaks)](#5-secret-protection-gitleaks)
+   - [Automatic updates](#6-automatic-updates)
 7. [Changing the interface language and theme](#changing-the-interface-language-and-theme)
 8. [Where the app writes files](#where-the-app-writes-files)
 9. [FAQ / troubleshooting](#faq--troubleshooting)
@@ -303,6 +304,16 @@ The notice bar messages (installed, couldn't install, unprotected profiles):
 
 Limit: a repo that sets its own `core.hooksPath` in its local config (e.g. with husky) uses its hooks instead of the app's, and isn't protected.
 
+### 6. Automatic updates
+
+The app **checks for updates once per start** (a single request to GitHub, no tracking): if a newer version exists, a banner under the header offers **Download and restart** — it downloads the release for your OS, verifies its sha256, replaces the installation and relaunches the app — or **Later** to hide it for this session.
+
+- **Only in the prebuilt executable**: when running from source code nothing is checked (there's no reliable "installation" to replace).
+- **It never leaves the installation broken**: if anything fails (no internet, folder without write permission, corrupt download), your current version stays intact and the banner offers the manual download page.
+- **macOS**: replaces the `GitMultiProfileSSH.app` bundle (needs write access to the folder it's in, e.g. `/Applications`).
+- **Windows**: replaces the `.exe` in place. **Linux**: replaces the AppImage (needs `$APPIMAGE`, provided by a real AppImage; otherwise manual download).
+- To disable it entirely (corporate/managed machines), launch the app with `GITMULTIPROFILE_DISABLE_UPDATER=1`.
+
 ## Changing the interface language and theme
 
 There's an **ES / EN** selector in the top-right corner. When you switch it:
@@ -322,7 +333,7 @@ Next to it is the **Light / Dark / Auto** theme selector (Auto follows the syste
 
 ## Where the app writes files
 
-The app only reads/writes these files inside your home folder — it never touches anything outside `$HOME`, and it never deletes project folders:
+The app only reads/writes these files inside your home folder, and it never deletes project folders. The one exception is the app's own executable during an in-app update (last row):
 
 | File | What it holds |
 |---|---|
@@ -332,7 +343,8 @@ The app only reads/writes these files inside your home folder — it never touch
 | `~/.ssh/id_rsa_<id>` and `.pub` | The SSH private/public key generated for profile `<id>`. |
 | `~/.git_multiprofile_lang` | Interface language (`es` or `en`). |
 | `~/.git_multiprofile_theme` | Interface theme (`Light`, `Dark` or `System`). |
-| App data folder: `~/.local/share/GitMultiProfileSSH/` (Linux), `~/Library/Application Support/GitMultiProfileSSH/` (macOS), `%LOCALAPPDATA%\GitMultiProfileSSH\` (Windows) | `gitleaks/`: the gitleaks binary, its version and the git hooks used by protected profiles. Safe to delete; the app reinstalls it on next launch. |
+| App data folder: `~/.local/share/GitMultiProfileSSH/` (Linux), `~/Library/Application Support/GitMultiProfileSSH/` (macOS), `%LOCALAPPDATA%\GitMultiProfileSSH\` (Windows) | `gitleaks/`: the gitleaks binary, its version and the git hooks used by protected profiles. Safe to delete; the app reinstalls it on next launch. Also the `.dmg` downloaded during an app update (deleted once installed). |
+| Next to the executable (`GitMultiProfileSSH.app`, `.exe` or AppImage) | Only during an in-app update: temporary `.new` and `.old` files while the new version is installed. `.old` is removed on the next start. |
 
 ## FAQ / troubleshooting
 

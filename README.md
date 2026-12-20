@@ -29,6 +29,7 @@ La interfaz está disponible en **español e inglés**, cambiables en cualquier 
    - [Eliminar un perfil](#3-eliminar-un-perfil)
    - [Clonar un repositorio](#4-clonar-un-repositorio)
    - [Protección contra secretos (gitleaks)](#5-protección-contra-secretos-gitleaks)
+   - [Actualizaciones automáticas](#6-actualizaciones-automáticas)
 7. [Cambiar el idioma y el tema de la interfaz](#cambiar-el-idioma-y-el-tema-de-la-interfaz)
 8. [Dónde escribe la aplicación](#dónde-escribe-la-aplicación)
 9. [Preguntas frecuentes / solución de problemas](#preguntas-frecuentes--solución-de-problemas)
@@ -302,6 +303,16 @@ Los avisos de la barra (instalado, no se pudo instalar, perfiles sin protección
 
 Límite: un repo que define su propio `core.hooksPath` en su configuración local (por ejemplo, con husky) usa sus hooks en lugar de los de la app, y no queda protegido.
 
+### 6. Actualizaciones automáticas
+
+La app **comprueba si hay actualizaciones una vez por arranque** (una sola petición a GitHub, sin rastreo): si existe una versión más nueva, un banner bajo la cabecera ofrece **Descargar y reiniciar** — descarga el release de tu sistema operativo, verifica su sha256, reemplaza la instalación y relanza la app — u **Ocultar** para esconderlo durante esa sesión.
+
+- **Solo en el ejecutable ya compilado**: si ejecutas desde el código fuente no se chequea nada (no hay una "instalación" confiable que reemplazar).
+- **Nunca deja la instalación rota**: si algo falla (sin internet, carpeta sin permiso de escritura, descarga corrupta), tu versión actual sigue intacta y el banner ofrece la página de descarga manual.
+- **macOS**: reemplaza el bundle `GitMultiProfileSSH.app` (requiere poder escribir en la carpeta donde está, p. ej. `/Applications`).
+- **Windows**: reemplaza el `.exe` en su sitio. **Linux**: reemplaza el AppImage (necesita `$APPIMAGE`, lo da un AppImage real; si no, descarga manual).
+- Para desactivarlo por completo (equipos corporativos/gestionados), lanza la app con `GITMULTIPROFILE_DISABLE_UPDATER=1`.
+
 ## Cambiar el idioma y el tema de la interfaz
 
 En la esquina superior derecha hay un selector **ES / EN**. Al cambiarlo:
@@ -321,7 +332,7 @@ Al lado está el selector de tema **Claro / Oscuro / Auto** (Auto sigue el tema 
 
 ## Dónde escribe la aplicación
 
-La app solo lee/escribe en estos archivos de tu carpeta personal — nunca modifica nada fuera de tu usuario, y nunca borra carpetas de proyectos:
+La app solo lee/escribe en estos archivos de tu carpeta personal — nunca borra carpetas de proyectos. La única excepción es el ejecutable de la propia app durante una actualización dentro de la app (última fila):
 
 | Archivo | Qué contiene |
 |---|---|
@@ -331,7 +342,8 @@ La app solo lee/escribe en estos archivos de tu carpeta personal — nunca modif
 | `~/.ssh/id_rsa_<id>` y `.pub` | Llave SSH privada/pública generada para el perfil `<id>`. |
 | `~/.git_multiprofile_lang` | Idioma de la interfaz (`es` o `en`). |
 | `~/.git_multiprofile_theme` | Tema de la interfaz (`Light`, `Dark` o `System`). |
-| Carpeta de datos de la app: `~/.local/share/GitMultiProfileSSH/` (Linux), `~/Library/Application Support/GitMultiProfileSSH/` (macOS), `%LOCALAPPDATA%\GitMultiProfileSSH\` (Windows) | `gitleaks/`: el binario de gitleaks, su versión y los hooks de git que usan los perfiles protegidos. Se puede borrar; la app lo reinstala al abrirse. |
+| Carpeta de datos de la app: `~/.local/share/GitMultiProfileSSH/` (Linux), `~/Library/Application Support/GitMultiProfileSSH/` (macOS), `%LOCALAPPDATA%\GitMultiProfileSSH\` (Windows) | `gitleaks/`: el binario de gitleaks, su versión y los hooks de git que usan los perfiles protegidos. Se puede borrar; la app lo reinstala al abrirse. También el `.dmg` que descarga durante una actualización de la app (se borra al instalar). |
+| Junto al ejecutable (`GitMultiProfileSSH.app`, `.exe` o AppImage) | Solo durante una actualización dentro de la app: archivos temporales `.new` y `.old` mientras se instala la versión nueva. `.old` se borra en el siguiente arranque. |
 
 ## Preguntas frecuentes / solución de problemas
 

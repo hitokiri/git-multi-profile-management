@@ -1,7 +1,7 @@
 # Plan: DMG + AppImage real + Auto-update + Gitleaks
 
-> **Estado**: `PENDING` — planificado, nada implementado todavía.
-> **Creado**: 2026-09-12 · **Reescrito**: 2026-11-17 (reemplaza el plan anterior de solo auto-update, que tenía errores — ver §7).
+> **Estado**: `PENDING` — fases 0, 2, 3 y 4 hechas; 1 y 5 pendientes.
+> **Creado**: 2026-09-12 · **Reescrito**: 2026-11-17 (reemplaza el plan anterior de solo auto-update, que tenía errores — ver §7) · **Revisado**: 2026-12-20 contra el estado real (v1.2.2).
 > **Esfuerzo estimado**: ~1.5–2 días (la mitad es probar en las 3 plataformas reales).
 
 ## Progreso
@@ -9,29 +9,30 @@
 | Fase | Qué | Estado |
 |---|---|---|
 | 0 | Versión en runtime + ícono | `DONE` (2026-11-17) |
-| 1 | AppImage real (Linux) | `PENDING` |
-| 2 | DMG (macOS) | `IN PROGRESS` (build.py + build.yml listos; falta verificar en runner macOS) |
-| 3 | Auto-update in-app | `PENDING` |
+| 1 | AppImage real (Linux) | `PENDING` (build.py sigue produciendo un onefile renombrado `.AppImage`) |
+| 2 | DMG (macOS) | `DONE` (2026-11-28, release v1.2.1: build.py + build.yml + firma ad-hoc verificados en el runner macOS) |
+| 3 | Auto-update in-app | `DONE` (2026-12-20: banner con reintentos, descarga con progreso, verificación sha256, swap por SO, relanzamiento, kill-switch. Firma de updates **diferida**, ver nota en su sección) |
 | 4 | Gitleaks (CI + pre-commit) | `DONE` (2026-11-17) |
-| 5 | Documentación (README es/en) | `PENDING` |
+| 5 | Documentación (README es/en) | `PENDING` (gitleaks y "Actualizaciones automáticas" ya escritas; faltan mantenedores/firma y lo que cierre la Fase 1) |
 
-Orden: 0 → 1 → 2 → 3 (el updater depende de los formatos finales) · 4 es independiente, se puede hacer primero.
+Orden original: 0 → 1 → 2 → 3 (el updater depende de los formatos finales) · 4 independiente.
+Estado 2026-12-20: 0, 2, 3 y 4 hechas. La Fase 3 se implementó con **fallback a descarga manual en Linux** (sin AppImage real no hay `$APPIMAGE` que indique el destino); cuando la Fase 1 cierre, el updater de Linux queda completo sin cambios de código.
 
 ---
 
-## Contexto (estado actual verificado)
+## Contexto (estado verificado 2026-12-20, sobre v1.2.2)
 
 | Aspecto | Hoy |
 |---|---|
-| App | Un solo archivo `git_complete_automator.py`, `GitSSHAutomationApp(ctk.CTk)`, solo stdlib + `customtkinter` |
-| Build | `build.py` → PyInstaller `--onefile --windowed`, un build por SO |
-| Versión | `build.py` la saca del tag git (`v1.2.0` → `1.2.0`) o auto-bumpea `VERSION`. **La app NO conoce su propia versión en runtime** (solo va en el nombre del archivo). |
+| App | Un solo archivo `git_complete_automator.py`, `GitSSHAutomationApp(ctk.CTk)`, solo stdlib + `customtkinter` + `certifi` (CA bundle para las descargas HTTPS, agregado en v1.2.2) |
+| Build | `build.py` → PyInstaller, un build por SO: `--onedir` en macOS (DMG), `--onefile` en Linux/Windows |
+| Versión | `build.py` la saca del tag git (`v1.2.2` → `1.2.2`) o auto-bumpea `VERSION`, y la empaqueta en el build. La app la lee en runtime (`APP_VERSION`) y la muestra en título y cabecera (Fase 0 ✅) |
 | Linux | `GitMultiProfileSSH-<v>.AppImage` — **AppImage falso**: binario onefile renombrado |
-| macOS | `GitMultiProfileSSH-<v>-macos.app` → el workflow lo zipea como `.app.zip` |
+| macOS | `GitMultiProfileSSH-<v>-macos.dmg` — DMG con el bundle `GitMultiProfileSSH.app` (sin versión, ruta estable en `/Applications`), firma ad-hoc verificada (desde v1.2.1) |
 | Windows | `GitMultiProfileSSH-<v>.exe` |
 | CI | `.github/workflows/build.yml` (tag `v*` → build 3 SO → GitHub Release). `azure-pipelines.yml` equivalente sin release |
 | Repo GitHub | `hitokiri/git-multi-profile-management` |
-| Ícono | No existe ninguno en el repo |
+| Ícono | `assets/icon.png` (512×512) + `.ico`/`.icns` derivados (generados por `assets/make_icon.py`) |
 | Secretos | Scan baseline con gitleaks (2026-11-17): 11 commits, **0 leaks** |
 
 ---
@@ -100,13 +101,17 @@ Bonus que da gratis: el runtime del AppImage exporta `$APPIMAGE` = ruta real del
 | macOS | `Path(sys.executable).parents[2]` (el `.app`) | `hdiutil attach -nobrowse -readonly` del DMG → `ditto` el `.app` a `X.app.new` → `detach` → `X.app → X.app.old`, `X.app.new → X.app`, borrar `.old`. Se usa `ditto` y no `zipfile` porque `zipfile` rompe symlinks/permisos del bundle. |
 
   - Relanzar: `subprocess.Popen([...], start_new_session=True)` (macOS: `open -n X.app`) con `PYINSTALLER_RESET_ENVIRONMENT=1` en el env — sin eso, un exe PyInstaller lanzado desde otro hereda sus variables `_MEI*`/`_PYI*` y puede arrancar roto. Luego `self.destroy()`.
+  - (Detalles de macOS re-verificados el 2026-12-20 contra el `build.py` actual: DMG `GitMultiProfileSSH-<v>-macos.dmg`, bundle sin versión en `/Applications/GitMultiProfileSSH.app`, firma ad-hoc verificada en CI — el flujo `hdiutil`+`ditto` de la tabla coincide con lo que produce el release.)
 - **Threads**: red y descarga en `threading.Thread`; comunicar a la UI con `queue.Queue` + `self.after(100, poll)` — el mismo patrón que ya usa el clonado (`_clone_worker` / `_poll_clone_queue`). Nunca tocar widgets desde el thread.
+- **Red**: reutilizar `_https_context()` (certifi) para el chequeo y la descarga del update. Los builds congelados no tienen acceso al trust store del SO en las rutas que espera su Python empaquetado; sin CA bundle propio toda descarga falla con `SSL: CERTIFICATE_VERIFY_FAILED` — fue exactamente el bug de la descarga de gitleaks, corregido en v1.2.2 (2026-12-20).
 - Comparación de versiones: tupla de ints. `releases/latest` ya excluye prereleases y drafts.
 - Selección de asset por sufijo: `.AppImage` / `.exe` / `.dmg`.
 - Si la carpeta destino no es escribible (ej. `C:\Program Files`) → no intentar, mostrar link de descarga manual.
 - Ejecutando desde código fuente (`python git_complete_automator.py`) → no se chequea nada (si no, "reemplazaría" el intérprete de Python).
 
-### Firma de updates (idea tomada de Handy — `cjpais/handy`)
+### Firma de updates (idea tomada de Handy — `cjpais/handy`) — ⚠️ DIFERIDA
+
+> **Estado 2026-12-20**: no implementada junto con la Fase 3. Requiere infraestructura de llaves (generar la pareja, guardar la privada offline, configurar el secret `UPDATE_SIGNING_KEY` en GitHub) que aún no existe. Mientras tanto la verificación de integridad es **sha256 contra el `digest` que reporta la API de GitHub** — el mismo modelo (y el mismo código de descarga) que ya usa el updater de gitleaks y que se probó en v1.2.2. Cuando se definan las llaves, esta sección aplica tal cual y pasa a reemplazar el chequeo sha256.
 Handy (Tauri) firma cada asset del release con minisign (`<asset>.sig`) y la app trae embebida la llave pública: solo instala si la firma verifica. Eso protege incluso si alguien sube un binario falso al release. Lo replicamos **sin dependencias nuevas** usando `ssh-keygen`, que la app ya exige en el `PATH`:
 - Una vez: `ssh-keygen -t ed25519 -f update_signing_key -N ""`. Privada → secret de GitHub `UPDATE_SIGNING_KEY`. Pública → constante en el código (`UPDATE_PUBKEY = "ssh-ed25519 AAAA..."`).
 - CI (job `release`, antes de publicar): por cada asset `ssh-keygen -Y sign -f key -n gitmultiprofile-update <asset>` → sube `<asset>.sig`.
@@ -127,7 +132,7 @@ Handy (Tauri) firma cada asset del release con minisign (`<asset>.sig`) y la app
 ### Detalles
 - I18N: ~6 claves nuevas en `es` y `en` (`update_available`, `update_now`, `update_later`, `update_downloading`, `update_failed`, `update_manual_link`).
 - "Después" solo oculta el banner por esta sesión (sin persistir "saltar esta versión" — se agrega si molesta).
-- La versión 1.1.1 actual no tiene updater: los usuarios existentes deben actualizar a mano **una vez**.
+- La versión actual (1.2.2) y todas las anteriores no tienen updater: los usuarios existentes deben actualizar a mano **una vez**.
 - Nota: el archivo mantiene su nombre original tras actualizar (ej. `GitMultiProfileSSH-1.2.0.exe` contiene 1.3.0). Aceptable: cambiar el nombre rompería accesos directos. En macOS no pasa (bundle sin versión).
 - Test: la comparación de versiones y la selección de asset son funciones puras → un par de asserts. El swap se prueba manualmente en cada SO publicando un release `vX.Y.Z` de prueba.
 
@@ -147,7 +152,7 @@ Decisiones del usuario: la **app** instala/configura/actualiza gitleaks de forma
 - Pruebas: `tests/test_secret_scan.py` (offline, gitleaks falso: bloqueo, encadenado, sin binario). E2E real: descarga 1.5 s, segunda vez sin descargar, secreto real bloqueado. UI verificada en Xvfb (toggle, editar conserva protección, activar en todos).
 - Límite conocido: repos con `core.hooksPath` local propio (husky) no quedan cubiertos.
 
-**Hallazgo colateral**: todas las acciones de `build.yml` corrían en Node 20, que GitHub retiró de sus runners el 2026-09-16 → el pipeline de release estaba roto. Subidas a la mayor más baja con Node 24: `checkout@v5`, `setup-python@v6`, `upload-artifact@v6`, `download-artifact@v7`, `action-gh-release@v3` (sin cambios incompatibles para este uso). Sin verificar en CI todavía.
+**Hallazgo colateral**: todas las acciones de `build.yml` corrían en Node 20, que GitHub retiró de sus runners el 2026-09-16 → el pipeline de release estaba roto. Subidas a la mayor más baja con Node 24: `checkout@v5`, `setup-python@v6`, `upload-artifact@v6`, `download-artifact@v7`, `action-gh-release@v3` (sin cambios incompatibles para este uso). ✅ Verificado en CI: el run #11 (v1.2.1, 2026-11-28) pasó completo con esas acciones.
 
 ## Fase 5 — Documentación
 
