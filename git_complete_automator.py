@@ -1240,7 +1240,6 @@ class GitSSHAutomationApp(ctk.CTk):
         notice = self._pick_notice()
         if notice and notice[0] in self._dismissed_notices:
             notice = None
-        was_visible = bar.winfo_manager() != ""
         if notice is None:
             bar.pack_forget()
         else:
@@ -1268,8 +1267,7 @@ class GitSSHAutomationApp(ctk.CTk):
                     bar, text=text, text_color=color, justify="left", anchor="w", wraplength=400,
                     font=ctk.CTkFont(size=UI.SIZE_HELP, weight="bold"),
                 ).pack(side="left", padx=12, pady=8)
-        if was_visible != (notice is not None):
-            self._size_window_to_content()
+        self._size_window_to_content()  # the bar's buttons/label just changed; re-check the row width
 
     def _render_gitleaks_badge(self):
         status = self._gitleaks_status
@@ -1280,6 +1278,7 @@ class GitSSHAutomationApp(ctk.CTk):
         else:
             text, color = self.tr("gitleaks_badge_error"), UI.WARNING
         self.gitleaks_badge.configure(text=text, text_color=color)
+        self._size_window_to_content()  # the badge text just changed; the header row may need more width
 
     # ------------------------------------------------------------------
     # In-app auto-update (banner under the header; see module docstring above)
@@ -1638,8 +1637,17 @@ class GitSSHAutomationApp(ctk.CTk):
         self.update_idletasks()
         # Width is decided once; later re-measures (notice bar, console, advanced options) only change
         # the height, otherwise the width would jump depending on which tab happens to be open.
-        self._window_width = getattr(self, "_window_width", None) or max(720, self.winfo_reqwidth())
-        w, h = self._window_width, self.winfo_reqheight()
+        # The single-row contents (header, notice bar) are the exception: their requested width
+        # depends on the platform's font metrics (macOS fonts are wider than Linux's) and on the
+        # text they show (gitleaks badge, update buttons), and the 720 floor alone clips them
+        # mid-glyph — so they re-check the width every time they render.
+        content_w = getattr(self, "_window_width", None) or max(720, self.winfo_reqwidth())
+        self._window_width = content_w
+        row_w = max(720, self.header.winfo_reqwidth() + 40)  # the header packs with padx=20 per side
+        if self.notice_bar.winfo_manager():
+            row_w = max(row_w, self.notice_bar.winfo_reqwidth() + 40)
+        w = max(content_w, row_w)
+        h = self.winfo_reqheight()
         self.geometry(f"{w}x{h}")
         self.resizable(False, False)
 
