@@ -295,13 +295,28 @@ def update_install_info():
     return (None, None)
 
 
+def _folder_writable(folder):
+    """True when a file can be created and deleted in folder. A real probe on purpose:
+    os.access(W_OK) on Windows only reports the read-only attribute and ignores ACLs, so
+    a Program Files install would pass a naive check and then fail the rename-swap."""
+    probe = os.path.join(folder, ".gmpssh-write-probe")
+    try:
+        with open(probe, "wb"):
+            pass
+        os.remove(probe)
+        return True
+    except OSError:
+        return False
+
+
 def update_dest_writable(kind, dest):
+    """Can the swap land? Every kind replaces a file or directory in place, which needs
+    write access on the FOLDER that holds it - not on the item itself."""
+    if not dest:
+        return False
     if kind == "macos_app":
-        return os.access(os.path.dirname(dest), os.W_OK)  # <name>.app.new lands next to the bundle
-    if kind in ("appimage", "linux_binary"):
-        # the swap renames <dest>.new over dest, which needs write access on the folder
-        return bool(dest) and os.access(os.path.dirname(dest) or ".", os.W_OK)
-    return bool(dest) and os.access(dest, os.W_OK)
+        return os.access(os.path.dirname(dest), os.W_OK)  # POSIX-exact; <name>.app.new lands next to the bundle
+    return _folder_writable(os.path.dirname(dest) or ".")  # appimage / linux_binary / windows_exe
 
 
 def download_update(asset, dest, timeout=60, progress=None):

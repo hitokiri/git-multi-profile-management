@@ -312,6 +312,7 @@ The app **checks for updates once per start** (a single request to GitHub, no tr
 - **It never leaves the installation broken**: if anything fails (no internet, folder without write permission, corrupt download), your current version stays intact and the banner offers a direct download of the installer.
 - **macOS**: replaces the `GitMultiProfileSSH.app` bundle (needs write access to the folder it's in, e.g. `/Applications`).
 - **Windows**: replaces the `.exe` in place. **Linux**: replaces the binary in place (the plain `.AppImage` or a real AppImage via `$APPIMAGE`; on Linux a running executable can be renamed over — the process keeps the old inode). If the folder isn't writable, the banner offers a direct download of the installer.
+- The binary **keeps the filename of the version it was installed as** (the swap happens over the same file); the real version is always visible inside the app and on the release page.
 - To disable it entirely (corporate/managed machines), launch the app with `GITMULTIPROFILE_DISABLE_UPDATER=1`.
 
 ## Changing the interface language and theme

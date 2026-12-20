@@ -62,6 +62,14 @@ try:
     sys.frozen = True
     assert g.update_install_info() == ("linux_binary", os.path.realpath(fake_bin))
     assert g.update_dest_writable("linux_binary", fake_bin)  # tmp dir is writable
+    ro_dir = os.path.join(tmp, "ro-dir")
+    os.makedirs(ro_dir)
+    os.chmod(ro_dir, 0o555)
+    try:
+        assert not g.update_dest_writable("windows_exe", os.path.join(ro_dir, "app.exe"))
+        assert not g.update_dest_writable("linux_binary", os.path.join(ro_dir, "app"))
+    finally:
+        os.chmod(ro_dir, 0o755)
     sys.argv[0] = os.path.join(tmp, "missing.AppImage")
     sys.executable = os.path.join(tmp, "missing-exe")
     assert g.update_install_info() == (None, None)  # no replaceable file: manual fallback

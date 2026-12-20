@@ -311,6 +311,7 @@ La app **comprueba si hay actualizaciones una vez por arranque** (una sola petic
 - **Nunca deja la instalación rota**: si algo falla (sin internet, carpeta sin permiso de escritura, descarga corrupta), tu versión actual sigue intacta y el banner ofrece la descarga directa del instalador.
 - **macOS**: reemplaza el bundle `GitMultiProfileSSH.app` (requiere poder escribir en la carpeta donde está, p. ej. `/Applications`).
 - **Windows**: reemplaza el `.exe` en su sitio. **Linux**: reemplaza el binario en su sitio (el `.AppImage` suelto o un AppImage real con `$APPIMAGE`; en Linux se puede renombrar sobre un ejecutable en ejecución, el proceso sigue con el inode viejo). Si la carpeta no es escribible, el banner ofrece la descarga directa del instalador.
+- El archivo **conserva el nombre con la versión con la que se instaló** (el swap es sobre el mismo archivo); la versión real siempre se ve dentro de la app y en la página del release.
 - Para desactivarlo por completo (equipos corporativos/gestionados), lanza la app con `GITMULTIPROFILE_DISABLE_UPDATER=1`.
 
 ## Cambiar el idioma y el tema de la interfaz
