@@ -192,7 +192,8 @@ en un subshell limpio.
 
 ## Próximo paso sugerido
 
-No hay pendientes de UI/UX conocidos. Lo que sigue en
-`PLAN_RELEASES_UPDATE_GITLEAKS.md` es de releases: prueba viva del updater en
-Windows, AppImage real (Fase 1) y firma ed25519 de los assets (diferida,
-diseño listo).
+No hay pendientes de UI/UX conocidos. El plan de releases
+(`PLAN_RELEASES_UPDATE_GITLEAKS.md`) quedó cerrado: Fase 1 (AppImage real) y
+la firma ed25519 se cerraron como innecesarias el 2026-12-20. Queda un solo
+item abierto: la prueba viva del updater en Windows — hasta hacerla no se
+decide si el camino actual se sigue o se cierra igual.

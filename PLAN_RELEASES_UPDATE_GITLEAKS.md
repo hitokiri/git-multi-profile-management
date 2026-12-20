@@ -1,6 +1,6 @@
 # Plan: DMG + AppImage real + Auto-update + Gitleaks
 
-> **Estado**: `PENDING` — fases 0, 2, 3 y 4 hechas; 1 y 5 pendientes.
+> **Estado**: `CERRADO` — fases 0–4 y 5 hechas; Fase 1 y la firma de updates cerradas como innecesarias (2026-12-20). Queda un solo item abierto: la prueba viva del updater en Windows — hasta hacerla no se decide si el camino actual se sigue o se cierra igual.
 > **Creado**: 2026-09-12 · **Reescrito**: 2026-11-17 (reemplaza el plan anterior de solo auto-update, que tenía errores — ver §7) · **Revisado**: 2026-12-20 contra el estado real (v1.2.2); actualizado el mismo día hasta v1.3.3 (ver notas bajo la tabla de fases).
 > **Esfuerzo estimado**: ~1.5–2 días (la mitad es probar en las 3 plataformas reales).
 
@@ -9,11 +9,11 @@
 | Fase | Qué | Estado |
 |---|---|---|
 | 0 | Versión en runtime + ícono | `DONE` (2026-11-17) |
-| 1 | AppImage real (Linux) | `PENDING` (build.py sigue produciendo un onefile renombrado `.AppImage`); **el updater ya no depende de esto** — ver Fase 3 |
+| 1 | AppImage real (Linux) | `INNECESARIA` (cerrada 2026-12-20: el updater ya no la necesita — swap in situ del binario único; un AppImage real añadiría la dependencia de `libfuse2` que el binario único evita. Integración de escritorio, si algún día se pide, se resuelve con un `.desktop`, no con AppImage. Diseño guardado más abajo por referencia) |
 | 2 | DMG (macOS) | `DONE` (2026-11-28, release v1.2.1: build.py + build.yml + firma ad-hoc verificados en el runner macOS) |
-| 3 | Auto-update in-app | `DONE` (2026-12-20: banner con reintentos, descarga con progreso, verificación sha256, swap por SO, relanzamiento, kill-switch. Firma de updates **diferida**, ver nota en su sección) |
+| 3 | Auto-update in-app | `DONE` (2026-12-20: banner con reintentos, descarga con progreso, verificación sha256, swap por SO, relanzamiento, kill-switch. E2E vivido en macOS y Linux; **Windows pendiente de prueba viva** — hasta entonces no se decide si se sigue o se cierra. Firma de updates cerrada como innecesaria, ver nota en su sección) |
 | 4 | Gitleaks (CI + pre-commit) | `DONE` (2026-11-17) |
-| 5 | Documentación (README es/en) | `PENDING` (gitleaks y "Actualizaciones automáticas" ya escritas; faltan mantenedores/firma y lo que cierre la Fase 1) |
+| 5 | Documentación (README es/en) | `DONE` (2026-12-20: README es/en al día con v1.3.3, bitácora UI/UX con la sesión 5, receta `docs/DMG_MACOS.md` ampliada; la parte de mantenedores/firma quedó sin sentido al cerrarse la Fase 1 y la firma) |
 
 Orden original: 0 → 1 → 2 → 3 (el updater depende de los formatos finales) · 4 independiente.
 Estado 2026-12-20: 0, 2, 3 y 4 hechas. La Fase 3 se implementó con **fallback a descarga manual en Linux** (sin AppImage real no hay `$APPIMAGE` que indique el destino); cuando la Fase 1 cierre, el updater de Linux queda completo sin cambios de código.
@@ -49,7 +49,14 @@ E2E confirmado en Linux real (2026-12-20): v1.3.2 instalada a mano → release v
 4. Ícono `assets/icon.png` (512×512) + derivados `.ico` (Windows) y `.icns` (macOS). AppImage **exige** ícono; DMG y .exe lo agradecen. Pasarlo a PyInstaller con `--icon`.
    - ✅ Hecho: ícono simple generado por `assets/make_icon.py` (rama git sobre azul CustomTkinter). También se usa como ícono de ventana en runtime.
 
-## Fase 1 — AppImage real (Linux)
+## Fase 1 — AppImage real (Linux) — `INNECESARIA` (cerrada 2026-12-20)
+
+> **Cerrada como innecesaria.** Sus dos motivos dejaron de existir: el destino del updater
+> se resuelve con el binario único lanzado (`argv[0]`, gated en `frozen`) y probado in situ
+> en Linux real, sin `$APPIMAGE`; y la integración de escritorio se puede resolver con un
+> `.desktop` + ícono si algún día se pide, sin AppImage. Además un AppImage real *añade* el
+> problema de `libfuse2` que las distros modernas ya no traen — justo lo que el binario único
+> evita. El diseño queda guardado por referencia; no es trabajo pendiente.
 
 Estructura AppDir:
 ```
@@ -111,9 +118,17 @@ Bonus que da gratis: el runtime del AppImage exporta `$APPIMAGE` = ruta real del
 - Si la carpeta destino no es escribible (ej. `C:\Program Files`) → no intentar, mostrar link de descarga manual.
 - Ejecutando desde código fuente (`python git_complete_automator.py`) → no se chequea nada (si no, "reemplazaría" el intérprete de Python).
 
-### Firma de updates (idea tomada de Handy — `cjpais/handy`) — ⚠️ DIFERIDA
+### Firma de updates (idea tomada de Handy — `cjpais/handy`) — cerrada como innecesaria por ahora (2026-12-20)
 
-> **Estado 2026-12-20**: no implementada junto con la Fase 3. Requiere infraestructura de llaves (generar la pareja, guardar la privada offline, configurar el secret `UPDATE_SIGNING_KEY` en GitHub) que aún no existe. Mientras tanto la verificación de integridad es **sha256 contra el `digest` que reporta la API de GitHub** — el mismo modelo (y el mismo código de descarga) que ya usa el updater de gitleaks y que se probó en v1.2.2. Cuando se definan las llaves, esta sección aplica tal cual y pasa a reemplazar el chequeo sha256.
+> **Estado 2026-12-20**: cerrada. La verificación de integridad vigente es **sha256 contra el
+> `digest` que reporta la API de GitHub** — el mismo modelo (y el mismo código de descarga) que
+> ya usa el updater de gitleaks, probado en v1.2.2 y en los E2E de macOS y Linux. La firma con
+> llave ed25519 solo cerraría el hueco de "GitHub sirvió un asset envenenado con su propio
+> digest": hardening real pero con costo operativo (pareja de llaves, privada offline, rotación,
+> secret en CI, firmificar también las descargas de gitleaks). Para una app de herramienta
+> interna sha256+TLS es un punto de equilibrio razonable. El diseño de esta sección queda
+> guardado: si algún día se define la infraestructura de llaves, aplica tal cual y reemplaza
+> el chequeo sha256.
 Handy (Tauri) firma cada asset del release con minisign (`<asset>.sig`) y la app trae embebida la llave pública: solo instala si la firma verifica. Eso protege incluso si alguien sube un binario falso al release. Lo replicamos **sin dependencias nuevas** usando `ssh-keygen`, que la app ya exige en el `PATH`:
 - Una vez: `ssh-keygen -t ed25519 -f update_signing_key -N ""`. Privada → secret de GitHub `UPDATE_SIGNING_KEY`. Pública → constante en el código (`UPDATE_PUBKEY = "ssh-ed25519 AAAA..."`).
 - CI (job `release`, antes de publicar): por cada asset `ssh-keygen -Y sign -f key -n gitmultiprofile-update <asset>` → sube `<asset>.sig`.
@@ -156,7 +171,12 @@ Decisiones del usuario: la **app** instala/configura/actualiza gitleaks de forma
 
 **Hallazgo colateral**: todas las acciones de `build.yml` corrían en Node 20, que GitHub retiró de sus runners el 2026-09-16 → el pipeline de release estaba roto. Subidas a la mayor más baja con Node 24: `checkout@v5`, `setup-python@v6`, `upload-artifact@v6`, `download-artifact@v7`, `action-gh-release@v3` (sin cambios incompatibles para este uso). ✅ Verificado en CI: el run #11 (v1.2.1, 2026-11-28) pasó completo con esas acciones.
 
-## Fase 5 — Documentación
+## Fase 5 — Documentación — `DONE` 2026-12-20
+
+> Cerrada: README es/en al día con v1.3.3 (auto-update in situ en Linux, fallback con descarga
+> directa, nombre de archivo que conserva la versión de instalación), bitácora UI/UX con la
+> sesión 5, receta `docs/DMG_MACOS.md` ampliada con la relación con el updater. La línea de
+> "mantenedores/firma" quedó sin sentido al cerrarse la Fase 1 y la firma.
 
 Al cerrar cada fase, actualizar `README.md` y `README.en.md`:
 - Instalación: nombres de assets nuevos (`.dmg`, `.AppImage` real, `.exe`).

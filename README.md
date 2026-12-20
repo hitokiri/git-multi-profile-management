@@ -102,7 +102,7 @@ python3 build.py
 
 Esto genera el ejecutable en `dist/`:
 
-- **Linux**: `dist/GitMultiProfileSSH-<versión>.AppImage` (por ahora es un binario ELF con extensión `.AppImage`, no un AppImage real; márcalo ejecutable con `chmod +x` si es necesario).
+- **Linux**: `dist/GitMultiProfileSSH-<versión>.AppImage` (un binario único autocontenido; no es un AppImage real — el formato AppImage quedó cerrado como innecesario, porque un AppImage real exigiría `libfuse2`; márcalo ejecutable con `chmod +x` si es necesario).
 - **Windows**: `dist/GitMultiProfileSSH-<versión>.exe` (corriendo `build.py` en una máquina Windows real — funciona igual de bien que en Linux/macOS, es el mismo script Python sin nada específico de Wine).
 - **macOS**: `dist/GitMultiProfileSSH-<versión>-macos.dmg` (corriendo `build.py` en una Mac real: el script genera el `.app`, le pone firma ad-hoc y lo empaqueta en un `.dmg` con el atajo a *Aplicaciones*; en `dist/` queda solo el `.dmg`). Cómo funciona paso a paso, para replicarlo en otra app: [`docs/DMG_MACOS.md`](docs/DMG_MACOS.md).
 
