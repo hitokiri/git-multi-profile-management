@@ -34,7 +34,7 @@ assert g.pick_update_asset(release, "linux")["name"].endswith(".AppImage")
 assert g.pick_update_asset({"assets": []}, "linux") is None
 
 # Install-target detection against simulated layouts
-real_platform, real_executable = sys.platform, sys.executable
+real_platform, real_executable, real_argv0 = sys.platform, sys.executable, sys.argv[0]
 real_appimage = os.environ.get("APPIMAGE")
 try:
     sys.platform = "darwin"
@@ -51,11 +51,44 @@ try:
     os.environ["APPIMAGE"] = os.path.join(tmp, "GitMultiProfileSSH-1.3.0.AppImage")
     assert g.update_install_info() == ("appimage", os.environ["APPIMAGE"])
     del os.environ["APPIMAGE"]
-    assert g.update_install_info() == (None, None)  # plain binary: nothing reliable to replace
+    # Plain single-file install (the release .AppImage is a onefile binary): a frozen app
+    # replaces the file it was launched from; running from source never claims an install.
+    fake_bin = os.path.join(tmp, "GitMultiProfileSSH-1.3.0.AppImage")
+    with open(fake_bin, "w") as f:
+        f.write("#!/bin/sh\n")
+    os.chmod(fake_bin, 0o755)
+    sys.argv[0] = fake_bin
+    assert g.update_install_info() == (None, None)  # not frozen: nothing to replace
+    sys.frozen = True
+    assert g.update_install_info() == ("linux_binary", os.path.realpath(fake_bin))
+    assert g.update_dest_writable("linux_binary", fake_bin)  # tmp dir is writable
+    sys.argv[0] = os.path.join(tmp, "missing.AppImage")
+    sys.executable = os.path.join(tmp, "missing-exe")
+    assert g.update_install_info() == (None, None)  # no replaceable file: manual fallback
 finally:
-    sys.platform, sys.executable = real_platform, real_executable
+    sys.platform, sys.executable, sys.argv[0] = real_platform, real_executable, real_argv0
+    if hasattr(sys, "frozen"):
+        del sys.frozen
     if real_appimage is not None:
         os.environ["APPIMAGE"] = real_appimage
+    else:
+        os.environ.pop("APPIMAGE", None)
+
+# Linux-style in-place swap: rename() over a file a process still holds open is allowed on
+# Linux - the running process keeps the old inode while the path starts serving the new file.
+old = os.path.join(tmp, "running-bin")
+with open(old, "w") as f:
+    f.write("old")
+os.chmod(old, 0o755)
+held = open(old)  # stand-in for the running process (text mode: read() returns str)
+new = old + ".new"
+with open(new, "w") as f:
+    f.write("new")
+os.chmod(new, 0o755)
+os.replace(new, old)
+assert held.read() == "old"  # the running process is unaffected by the swap
+assert open(old).read() == "new"  # the path now serves the new version
+held.close()
 
 if sys.platform == "darwin":
     # Real swap machinery: build a DMG with a fake "new" app, run _install_update_macos

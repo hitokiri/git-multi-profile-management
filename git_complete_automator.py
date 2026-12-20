@@ -267,7 +267,10 @@ def update_install_info():
     identified (a renamed plain binary on Linux instead of a real AppImage, for example).
     macOS: onedir bundle <name>.app/Contents/MacOS/<name> -> the .app directory.
     Windows: the .exe itself (rename-swap works while it runs).
-    Linux: $APPIMAGE, set only by a real AppImage runtime."""
+    Linux: $APPIMAGE when the real AppImage runtime is used; otherwise the single file the
+    app was launched from. The release .AppImage is a plain onefile binary, and Linux lets
+    rename() over a running executable (the process keeps executing the old inode), so a
+    single-file install is replaceable in place just like an AppImage."""
     if sys.platform == "darwin":
         exe = os.path.realpath(sys.executable)
         bundle = os.path.dirname(os.path.dirname(os.path.dirname(exe)))
@@ -277,12 +280,27 @@ def update_install_info():
     if sys.platform == "win32":
         return ("windows_exe", os.path.realpath(sys.executable))
     appimage = os.environ.get("APPIMAGE")
-    return ("appimage", appimage) if appimage else (None, None)
+    if appimage:
+        return ("appimage", appimage)
+    # Plain single-file install. argv[0] (resolved) is the file the user launched - a onefile
+    # PyInstaller binary keeps the original path there even while running from its _MEI*
+    # extraction dir (verified with a probe build), so it names the file an update must
+    # replace. sys.executable is the fallback for odd launch paths (PATH lookup). Gated on
+    # frozen so running from source never mistakes the interpreter for an installation.
+    if getattr(sys, "frozen", False):
+        for cand in (sys.argv[0] if sys.argv else "", sys.executable):
+            cand = os.path.realpath(cand) if cand else ""
+            if cand and "_MEI" not in cand and os.path.isfile(cand) and os.access(cand, os.X_OK):
+                return ("linux_binary", cand)
+    return (None, None)
 
 
 def update_dest_writable(kind, dest):
     if kind == "macos_app":
         return os.access(os.path.dirname(dest), os.W_OK)  # <name>.app.new lands next to the bundle
+    if kind in ("appimage", "linux_binary"):
+        # the swap renames <dest>.new over dest, which needs write access on the folder
+        return bool(dest) and os.access(os.path.dirname(dest) or ".", os.W_OK)
     return bool(dest) and os.access(dest, os.W_OK)
 
 
@@ -515,13 +533,14 @@ I18N = {
         "notice_gitleaks_error": "⚠ No se pudo instalar gitleaks (¿sin internet?). Los commits NO se revisan hasta que se instale.",
         "notice_retry": "Reintentar",
         "update_notice_available": "⬆ Nueva versión {version} disponible (tienes la {current}).",
-        "update_notice_manual": "⬆ Nueva versión {version} disponible. No se puede instalar desde la app (la carpeta de instalación no es escribible); descárgala a mano.",
+        "update_notice_manual": "⬆ Nueva versión {version} disponible. No se puede instalar desde la app en este formato; descarga el instalador a mano.",
         "update_notice_downloading": "⬆ Descargando la versión {version}… {pct}%",
         "update_notice_installing": "⬆ Instalando la versión {version}… la app se relanzará.",
         "update_notice_error": "⚠ No se pudo actualizar: {e}",
         "update_now": "Descargar y reiniciar",
         "update_later": "Después",
         "update_manual_open": "Abrir página de descargas",
+        "update_manual_download": "Descargar instalador",
         "log_update_available": "Nueva versión {version} disponible (actual: {current}).",
         "log_update_manual": "Nueva versión {version} disponible, pero la carpeta de instalación no es escribible: usa la descarga manual.",
         "log_update_installed": "Actualización {version} instalada; se relanzará la app.",
@@ -860,13 +879,14 @@ I18N = {
         "notice_gitleaks_error": "⚠ Couldn't install gitleaks (no internet?). Commits are NOT checked until it's installed.",
         "notice_retry": "Retry",
         "update_notice_available": "⬆ New version {version} available (you have {current}).",
-        "update_notice_manual": "⬆ New version {version} available. Can't install from the app (install folder is not writable); download it manually.",
+        "update_notice_manual": "⬆ New version {version} available. The app can't install updates in this format; download the installer manually.",
         "update_notice_downloading": "⬆ Downloading version {version}… {pct}%",
         "update_notice_installing": "⬆ Installing version {version}… the app will relaunch.",
         "update_notice_error": "⚠ Update failed: {e}",
         "update_now": "Download and restart",
         "update_later": "Later",
         "update_manual_open": "Open download page",
+        "update_manual_download": "Download installer",
         "log_update_available": "New version {version} available (current: {current}).",
         "log_update_manual": "New version {version} available, but the install folder is not writable: use the manual download.",
         "log_update_installed": "Update {version} installed; the app will relaunch.",
@@ -1219,7 +1239,9 @@ class GitSSHAutomationApp(ctk.CTk):
                      (self.tr("update_later"), self._dismiss_update_notice)], None)
         if upd and upd[0] == "manual":
             return ("update_manual", UI.NOTICE_OK_BG, self.tr("update_notice_manual", version=upd[1]),
-                    [(self.tr("update_manual_open"), self._open_releases_page)], None)
+                    [(self.tr("update_manual_download"),
+                      lambda url=upd[2]["browser_download_url"]: webbrowser.open(url)),
+                     (self.tr("update_manual_open"), self._open_releases_page)], None)
         if upd and upd[0] == "downloading":
             return ("update_downloading", UI.NOTICE_OK_BG,
                     self.tr("update_notice_downloading", version=upd[1], pct=upd[2]), [], upd[2] / 100.0)
@@ -1329,8 +1351,9 @@ class GitSSHAutomationApp(ctk.CTk):
                     self._update = ("available", latest, asset)
                     self.log(self.tr("log_update_available", version=latest, current=APP_VERSION))
                 else:
-                    # Not writable (or unknown layout, e.g. fake AppImage): manual download only.
-                    self._update = ("manual", latest)
+                    # Not writable (or unknown layout): manual download, deep-linked to the
+                    # exact installer so the user never has to hunt through the release page.
+                    self._update = ("manual", latest, asset)
                     self.log(self.tr("log_update_manual", version=latest))
             self._render_notice()
 
@@ -1345,6 +1368,7 @@ class GitSSHAutomationApp(ctk.CTk):
 
         def worker():
             dmg = None
+            new = None
             try:
                 kind, dest = update_install_info()
                 if not dest:
@@ -1363,18 +1387,20 @@ class GitSSHAutomationApp(ctk.CTk):
                     q.put(("phase", "installing"))
                     if kind == "windows_exe":
                         _install_update_windows(dest, new)
-                    else:  # appimage
+                    else:
+                        # appimage / linux_binary: one file, replaced atomically while it runs
                         os.chmod(new, 0o755)
                         os.replace(new, dest)
                 q.put(("done", version))
             except Exception as e:
                 q.put(("error", str(e)))
             finally:
-                if dmg:
-                    try:
-                        os.remove(dmg)  # success or error: the downloaded DMG never lingers
-                    except OSError:
-                        pass
+                for leftover in (dmg, new):  # success or error: nothing downloaded lingers
+                    if leftover:
+                        try:
+                            os.remove(leftover)
+                        except OSError:
+                            pass
 
         threading.Thread(target=worker, daemon=True).start()
         last_pct = [0]

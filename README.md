@@ -308,9 +308,9 @@ Límite: un repo que define su propio `core.hooksPath` en su configuración loca
 La app **comprueba si hay actualizaciones una vez por arranque** (una sola petición a GitHub, sin rastreo): si existe una versión más nueva, un banner bajo la cabecera ofrece **Descargar y reiniciar** — descarga el release de tu sistema operativo, verifica su sha256, reemplaza la instalación y relanza la app — u **Ocultar** para esconderlo durante esa sesión.
 
 - **Solo en el ejecutable ya compilado**: si ejecutas desde el código fuente no se chequea nada (no hay una "instalación" confiable que reemplazar).
-- **Nunca deja la instalación rota**: si algo falla (sin internet, carpeta sin permiso de escritura, descarga corrupta), tu versión actual sigue intacta y el banner ofrece la página de descarga manual.
+- **Nunca deja la instalación rota**: si algo falla (sin internet, carpeta sin permiso de escritura, descarga corrupta), tu versión actual sigue intacta y el banner ofrece la descarga directa del instalador.
 - **macOS**: reemplaza el bundle `GitMultiProfileSSH.app` (requiere poder escribir en la carpeta donde está, p. ej. `/Applications`).
-- **Windows**: reemplaza el `.exe` en su sitio. **Linux**: reemplaza el AppImage (necesita `$APPIMAGE`, lo da un AppImage real; si no, descarga manual).
+- **Windows**: reemplaza el `.exe` en su sitio. **Linux**: reemplaza el binario en su sitio (el `.AppImage` suelto o un AppImage real con `$APPIMAGE`; en Linux se puede renombrar sobre un ejecutable en ejecución, el proceso sigue con el inode viejo). Si la carpeta no es escribible, el banner ofrece la descarga directa del instalador.
 - Para desactivarlo por completo (equipos corporativos/gestionados), lanza la app con `GITMULTIPROFILE_DISABLE_UPDATER=1`.
 
 ## Cambiar el idioma y el tema de la interfaz

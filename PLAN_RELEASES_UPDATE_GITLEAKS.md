@@ -9,7 +9,7 @@
 | Fase | Qué | Estado |
 |---|---|---|
 | 0 | Versión en runtime + ícono | `DONE` (2026-11-17) |
-| 1 | AppImage real (Linux) | `PENDING` (build.py sigue produciendo un onefile renombrado `.AppImage`) |
+| 1 | AppImage real (Linux) | `PENDING` (build.py sigue produciendo un onefile renombrado `.AppImage`); **el updater ya no depende de esto** — ver Fase 3 |
 | 2 | DMG (macOS) | `DONE` (2026-11-28, release v1.2.1: build.py + build.yml + firma ad-hoc verificados en el runner macOS) |
 | 3 | Auto-update in-app | `DONE` (2026-12-20: banner con reintentos, descarga con progreso, verificación sha256, swap por SO, relanzamiento, kill-switch. Firma de updates **diferida**, ver nota en su sección) |
 | 4 | Gitleaks (CI + pre-commit) | `DONE` (2026-11-17) |
@@ -17,6 +17,7 @@
 
 Orden original: 0 → 1 → 2 → 3 (el updater depende de los formatos finales) · 4 independiente.
 Estado 2026-12-20: 0, 2, 3 y 4 hechas. La Fase 3 se implementó con **fallback a descarga manual en Linux** (sin AppImage real no hay `$APPIMAGE` que indique el destino); cuando la Fase 1 cierre, el updater de Linux queda completo sin cambios de código.
+Actualización 2026-12-20 (post v1.3.1): el fallback manual de Linux se reemplazó por **auto-update in situ del binario único** — en Linux se puede `rename()` sobre un ejecutable en ejecución (el proceso sigue con el inode viejo), así que el `.AppImage` suelto se reemplaza en su sitio igual que un AppImage real; el destino se resuelve con `argv[0]` (verificado con un build onefile: PyInstaller mantiene la ruta original ahí aunque corra desde `_MEI*`). El fallback manual queda solo para instalaciones no reemplazables y ahora enlaza **directo al instalador** (lección de Handy #1753), no a la página de releases.
 
 ---
 
@@ -96,7 +97,7 @@ Bonus que da gratis: el runtime del AppImage exporta `$APPIMAGE` = ruta real del
 
 | SO | Destino | Swap |
 |---|---|---|
-| Linux | `os.environ["APPIMAGE"]` | `chmod 755` + `os.replace(new, destino)` (el proceso viejo sigue montado del inode viejo, no molesta) |
+| Linux | `os.environ["APPIMAGE"]`, o el binario único lanzado (`argv[0]` resuelto, gated en `frozen`) | `chmod 755` + `os.replace(new, destino)` (el proceso viejo sigue montado del inode viejo, no molesta) |
 | Windows | `sys.executable` (el `.exe` real) | Windows **sí permite renombrar** un exe en ejecución: `destino → destino.old`, `new → destino`. Al próximo arranque se borra `*.old`. |
 | macOS | `Path(sys.executable).parents[2]` (el `.app`) | `hdiutil attach -nobrowse -readonly` del DMG → `ditto` el `.app` a `X.app.new` → `detach` → `X.app → X.app.old`, `X.app.new → X.app`, borrar `.old`. Se usa `ditto` y no `zipfile` porque `zipfile` rompe symlinks/permisos del bundle. |
 
