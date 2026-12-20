@@ -305,7 +305,7 @@ Límite: un repo que define su propio `core.hooksPath` en su configuración loca
 
 ### 6. Actualizaciones automáticas
 
-La app **comprueba si hay actualizaciones una vez por arranque** (una sola petición a GitHub, sin rastreo): si existe una versión más nueva, un banner bajo la cabecera ofrece **Descargar y reiniciar** — descarga el release de tu sistema operativo, verifica su sha256, reemplaza la instalación y relanza la app — u **Ocultar** para esconderlo durante esa sesión.
+La app **comprueba si hay actualizaciones una vez por arranque** (una sola petición a GitHub, sin rastreo): si existe una versión más nueva, un banner bajo la cabecera ofrece **Descargar y reiniciar** — descarga el release de tu sistema operativo, verifica su sha256, reemplaza la instalación y relanza la app — o **Después** para esconderlo durante esa sesión.
 
 - **Solo en el ejecutable ya compilado**: si ejecutas desde el código fuente no se chequea nada (no hay una "instalación" confiable que reemplazar).
 - **Nunca deja la instalación rota**: si algo falla (sin internet, carpeta sin permiso de escritura, descarga corrupta), tu versión actual sigue intacta y el banner ofrece la descarga directa del instalador.

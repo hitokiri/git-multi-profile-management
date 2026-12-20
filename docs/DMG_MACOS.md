@@ -51,6 +51,15 @@ la misma idea se usa en `matematicas-teacher` (ahí con Tauri + `create-dmg`).
   publica con `softprops/action-gh-release`.
 - La versión sale del tag (`v1.2.1` → `1.2.1`); `build.py` la lee del tag exacto de `HEAD` (`_git_tag_version`) y la escribe en `VERSION`.
 
+## Relación con el updater in-app
+
+El bundle **sin versión** (`GitMultiProfileSSH.app`) no es solo estética: es lo que hace estable la
+ruta en `/Applications` y permite que el updater reemplace la instalación en su sitio — monta el
+DMG nuevo con `hdiutil attach -nobrowse -readonly`, copia con `ditto` a `<bundle>.new`, hace
+detach y renombra el directorio (con restauración si algo falla; ver `git_complete_automator.py`,
+`_install_update_macos`). La firma ad-hoc del build se conserva porque el swap solo cambia
+archivos, no la identidad del bundle.
+
 ## Trampa que nos costó 3 tags (v1.2.1–v1.2.3 originales)
 
 Con `--onedir --windowed`, PyInstaller deja en `dist/` **dos** cosas: `App.app` y la carpeta

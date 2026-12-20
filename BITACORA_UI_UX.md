@@ -169,22 +169,30 @@ en un subshell limpio.
 - `_size_window_to_content()` fija el **ancho** en la primera medición y luego solo ajusta el alto: re-medir con la pestaña Perfiles abierta ensanchaba la ventana a 736px.
 - **Manual con imágenes**: `docs/make_screenshots.py` genera capturas y un GIF de recorrido (es/en) desde la app real en Xvfb con HOME de demo; embebidos en ambos README.
 
+### Sesión 5 (2026-12-20) — ancho real de las filas de una línea + capturas en macOS
+
+- **Ancho del header y de la barra de avisos**: `_size_window_to_content()` medía el ancho una sola vez (mínimo 720 px), pero el badge de gitleaks solo tiene su texto final cuando resuelve la verificación y las fuentes de macOS son más anchas que las de Linux — en Mac el header se cortaba a mitad de glifo. Ahora esas dos filas de una línea re-miden el ancho en cada render (la barra de avisos también, porque carga botones según el aviso); las pestañas siguen decidiendo el ancho una sola vez para que no salte al cambiar de pestaña.
+- **Capturas en macOS**: `docs/make_screenshots.py` ahora corre nativo (antes solo Xvfb): la ventana Tk es una NSWindow nativa, así que se toman sus bounds con `screencapture -R` (puntos entran, píxeles nativos salen), se quita el title bar y se reescala al área de cliente — la geometría coincide con la ruta de X11. Se regeneraron los 22 archivos de `docs/images/{es,en}/`.
+- Verificado en vivo: ventana de 922 px con el badge completo y el banner de actualización con 771 px, sin cortes; frames del GIF revisados.
+
 ---
 
-## Estado actual del código (al cierre de esta sesión)
+## Estado actual del código (al cierre de la sesión 5)
 
-- `git_complete_automator.py`: modificado, sin commitear (`VERSION` también
-  tiene un cambio pendiente de antes de esta sesión, no relacionado).
-- Compila limpio (`python -m py_compile`), paridad de claves i18n ES/EN
-  verificada (única asimetría preexistente y no tocada: `ssh_key_type_help_es`
-  / `_en` están definidas pero no se usan — el texto de ayuda de tipo de
-  llave SSH sigue hardcodeado con un `if self.lang == "es"` en
-  `create_form_tab`, en vez de pasar por `self.tr(...)`).
-- Ventana: fija, `resizable(False, False)`, tamaño medido del contenido real.
-- Pestaña Clonar: hilo + progreso real + cancelar + resultado persistente,
-  todo de la Parte 1, sin cambios en esta sesión.
+- `git_complete_automator.py` commiteado en `main` (v1.3.3). La ventana sigue
+  fija (`resizable(False, False)`); el ancho lo deciden una vez las pestañas
+  y en cada render las filas de una línea (cabecera y barra de avisos).
+- Paridad de claves i18n ES/EN verificada (única asimetría preexistente y no
+  tocada: `ssh_key_type_help_es` / `_en` están definidas pero no se usan — el
+  texto de ayuda de tipo de llave SSH sigue hardcodeado con un
+  `if self.lang == "es"` en `create_form_tab`, en vez de pasar por
+  `self.tr(...)`).
+- Media del README (capturas + GIF + MP4, es/en) regenerada el 2026-12-20
+  desde la app real; `docs/make_screenshots.py` corre también nativo en macOS.
 
 ## Próximo paso sugerido
 
-Fase 6 (tema + toggle claro/oscuro) — es la mejora que más se nota de un
-vistazo, y no toca nada de lo que ya se revirtió o probó.
+No hay pendientes de UI/UX conocidos. Lo que sigue en
+`PLAN_RELEASES_UPDATE_GITLEAKS.md` es de releases: prueba viva del updater en
+Windows, AppImage real (Fase 1) y firma ed25519 de los assets (diferida,
+diseño listo).

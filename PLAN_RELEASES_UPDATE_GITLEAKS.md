@@ -1,7 +1,7 @@
 # Plan: DMG + AppImage real + Auto-update + Gitleaks
 
 > **Estado**: `PENDING` — fases 0, 2, 3 y 4 hechas; 1 y 5 pendientes.
-> **Creado**: 2026-09-12 · **Reescrito**: 2026-11-17 (reemplaza el plan anterior de solo auto-update, que tenía errores — ver §7) · **Revisado**: 2026-12-20 contra el estado real (v1.2.2).
+> **Creado**: 2026-09-12 · **Reescrito**: 2026-11-17 (reemplaza el plan anterior de solo auto-update, que tenía errores — ver §7) · **Revisado**: 2026-12-20 contra el estado real (v1.2.2); actualizado el mismo día hasta v1.3.3 (ver notas bajo la tabla de fases).
 > **Esfuerzo estimado**: ~1.5–2 días (la mitad es probar en las 3 plataformas reales).
 
 ## Progreso
@@ -134,7 +134,7 @@ Handy (Tauri) firma cada asset del release con minisign (`<asset>.sig`) y la app
 ### Detalles
 - I18N: ~6 claves nuevas en `es` y `en` (`update_available`, `update_now`, `update_later`, `update_downloading`, `update_failed`, `update_manual_link`).
 - "Después" solo oculta el banner por esta sesión (sin persistir "saltar esta versión" — se agrega si molesta).
-- La versión actual (1.2.2) y todas las anteriores no tienen updater: los usuarios existentes deben actualizar a mano **una vez**.
+- Las versiones anteriores a 1.3.0 no tienen updater: los usuarios existentes deben actualizar a mano **una vez** (en macOS y Linux ya se hizo; Windows pendiente de máquina real).
 - Nota: el archivo mantiene su nombre original tras actualizar (ej. `GitMultiProfileSSH-1.2.0.exe` contiene 1.3.0). Aceptable: cambiar el nombre rompería accesos directos. En macOS no pasa (bundle sin versión).
 - Test: la comparación de versiones y la selección de asset son funciones puras → un par de asserts. El swap se prueba manualmente en cada SO publicando un release `vX.Y.Z` de prueba.
 
